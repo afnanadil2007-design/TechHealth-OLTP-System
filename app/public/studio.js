@@ -28,9 +28,14 @@ function button(text, action, className = '') {
   return result;
 }
 
+let nextField = 0;
 function label(text,input) {
-  const field = node('label',text);
-  field.append(input);
+  const id = `field-${++nextField}`;
+  const caption = node('span',text,{id:`${id}-label`});
+  const field = node('label','',{for:id});
+  input.id = id;
+  input.setAttribute('aria-labelledby',caption.id);
+  field.append(caption,input);
   return field;
 }
 

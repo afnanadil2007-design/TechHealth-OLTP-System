@@ -10,6 +10,8 @@ test('Studio workflow in Chrome with real SQL Server', {timeout:120000}, async (
   const app = await serve();
   const browser = await chromium.launch({executablePath:process.env.TH_CHROME ?? '/usr/bin/google-chrome',headless:true});
   const page = await browser.newPage({viewport:{width:1440,height:960}});
+  page.setDefaultTimeout(10000);
+  console.log(`Chrome ${browser.version()}`);
   const errors = [];
   page.on('pageerror',error => errors.push(error.message));
   const evidence = process.env.TH_SCREENSHOTS ?? 'evidence';
@@ -76,7 +78,6 @@ test('Studio workflow in Chrome with real SQL Server', {timeout:120000}, async (
     await navigation('SQL Workspace');
     await heading('SQL Workspace');
     await page.getByRole('button',{name:'Run query'}).click();
-    await page.getByRole('table',{name:'Query results'}).getByText('P-STRAP').count();
     await page.getByRole('cell',{name:'S006',exact:true}).waitFor();
     await screenshot('04-query');
     await page.getByLabel('SQL statement').fill('DELETE FROM oltp.Sales');
