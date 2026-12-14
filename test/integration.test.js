@@ -73,7 +73,7 @@ test('constraints, procedure error propagation and transactional audit', async (
   try {
     const changed = await transaction.request().query(`
       UPDATE oltp.HealthMetrics SET avg_daily_steps=avg_daily_steps+1 WHERE user_id='U001';
-      SELECT record_id,old_value,new_value FROM oltp.HealthMetricsAudit ORDER BY record_id;`);
+      SELECT record_id,old_value,new_value FROM oltp.HealthMetricsAudit WHERE record_id IN ('H001','H002') ORDER BY record_id;`);
     assert.deepEqual(changed.recordset, [
       {record_id:'H001',old_value:6000,new_value:6001}, {record_id:'H002',old_value:10000,new_value:10001},
     ]);
@@ -83,9 +83,9 @@ test('constraints, procedure error propagation and transactional audit', async (
   } finally {
     await transaction.rollback();
   }
-  assert.deepEqual(await via(reader, 'SELECT record_id FROM oltp.HealthMetricsAudit'), []);
+  assert.deepEqual(await via(reader, `SELECT record_id FROM oltp.HealthMetricsAudit WHERE record_id IN ('H001','H002')`), []);
   await via(admin, "UPDATE oltp.HealthMetrics SET avg_daily_steps=avg_daily_steps+2 WHERE record_id='H004'");
-  assert.deepEqual(await via(reader, 'SELECT record_id,old_value,new_value FROM oltp.HealthMetricsAudit'),
+  assert.deepEqual(await via(reader, `SELECT record_id,old_value,new_value FROM oltp.HealthMetricsAudit WHERE record_id='H004'`),
     [{record_id:'H004',old_value:5000,new_value:5002}]);
   assert.deepEqual(await via(reader, "SELECT ticket_status FROM oltp.Service_Tickets WHERE ticket_id='T002'"),
     [{ticket_status:'Open'}]);
@@ -144,5 +144,24 @@ test('direct database identities have distinct grants', async () => {
   await assert.rejects(via(writer,"DELETE FROM oltp.HealthMetricsAudit WHERE 1=0"),errorNumber(229));
   await assert.rejects(via(writer,"DELETE FROM oltp.Sales WHERE 1=0"),errorNumber(229));
   assert.deepEqual(await via(reader,`SELECT HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','EXECUTE') AS broad_execute,
-    HAS_PERMS_BY_NAME(NULL,'SERVER','CONTROL SERVER') AS server_control`),[{broad_execute:0,server_control:0}]);
+    (SELECT COUNT(*) FROM sys.fn_my_permissions(NULL,'SERVER') WHERE permission_name='CONTROL SERVER') AS server_control`),[{broad_execute:0,server_control:0}]);
+});
+
+test('read request cancellation, timeout, and pool reuse',async () => {
+  const sample = "WAITFOR DELAY '00:00:09'; SELECT 1 AS available";
+  const request = reader.request();
+  const running = request.query(sample);
+  const cancellation = setTimeout(() => request.cancel(),125);
+  try {
+    await assert.rejects(running,{code:'ECANCEL'});
+  } finally {
+    clearTimeout(cancellation);
+  }
+  const short = await connect('read',target(),300);
+  try {
+    await assert.rejects(via(short,sample),{code:'ETIMEOUT'});
+    assert.deepEqual(await via(short,'SELECT 1 AS available'),[{available:1}]);
+  } finally {
+    await short.close();
+  }
 });

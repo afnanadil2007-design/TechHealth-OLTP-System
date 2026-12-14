@@ -3,15 +3,21 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env app/server.js",
     "db": "node --env-file-if-exists=.env scripts/database.js",
     "auth:hash": "node scripts/password.js",
     "test": "node --test test/unit.test.js",
-    "test:integration": "node --env-file-if-exists=.env --test --test-concurrency=1 test/integration.test.js",
+    "test:integration": "node --env-file-if-exists=.env --test --test-concurrency=1 test/integration.test.js test/api.test.js",
     "test:browser": "node --env-file-if-exists=.env --test test/browser.test.js"
   },
-  "dependencies": { "mssql": "12.8.4" },
-  "devDependencies": { "playwright-core": "1.66.0" }
+  "dependencies": {
+    "mssql": "12.8.4"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  }
 }

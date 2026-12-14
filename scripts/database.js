@@ -4,8 +4,8 @@ import { batches } from './batches.js';
 
 const install = ['00-schemas.sql', 'oltp/01-tables.sql', 'oltp/02-programmability.sql',
   'dw/01-model.sql', 'etl/01-refresh.sql', 'analytics/01-views.sql'];
-const editable = ['GeoLocation', 'Customers', 'Products', 'Coaches', 'Coach_Customer', 'Devices',
-  'HealthMetrics', 'Sales', 'Service_Tickets'];
+const editable = {GeoLocation:'location_id',Customers:'user_id',Products:'product_key',Coaches:'coach_id',
+  Coach_Customer:'id',Devices:'device_id',HealthMetrics:'record_id',Sales:'sale_id',Service_Tickets:'ticket_id'};
 
 async function runFile(connection, file) {
   const source = await readFile(new URL(`../sql/${file}`, import.meta.url), 'utf8');
@@ -90,7 +90,7 @@ async function setup() {
         GRANT EXECUTE ON oltp.ResolveServiceTickets TO techhealth_write;
         CREATE TABLE etl.DemoSeed (seed_id int CONSTRAINT PK_DemoSeed PRIMARY KEY);
       `);
-      for (const table of editable) {
+      for (const [table,key] of Object.entries(editable)) {
         const { recordset } = await connection.request().input('table', sql.NVarChar(128), `oltp.${table}`).query(`
           SELECT c.name FROM sys.columns AS c
           WHERE c.object_id = OBJECT_ID(@table) AND c.is_identity = 0 AND c.is_computed = 0
@@ -104,7 +104,8 @@ async function setup() {
         // Sales can be inserted; corrections and deletes require a DBA-approved SQL workflow.
         const mutation = table === 'Sales' ? 'INSERT' : 'INSERT, DELETE';
         await connection.request().batch(`GRANT ${mutation} ON ${object} TO techhealth_write;
-          ${table === 'Sales' ? '' : `GRANT UPDATE ON ${object} (${columns}) TO techhealth_write;`}`);
+          ${table === 'Sales' ? '' : `GRANT UPDATE ON ${object} (${columns}) TO techhealth_write;
+            GRANT SELECT ON ${object} (${ident(key)}) TO techhealth_write;`}`);
       }
       await connection.request().batch('INSERT etl.Installation (version) VALUES (1);');
     });
@@ -122,7 +123,7 @@ async function seed() {
         IF NOT EXISTS (SELECT 1 FROM etl.Installation WHERE version = 1)
             THROW 51201, 'Install TechHealth first.', 1;
         IF EXISTS (SELECT 1 FROM etl.DemoSeed) OR EXISTS (SELECT 1 FROM oltp.HealthMetricsAudit)
-          OR ${editable.map(table => `EXISTS (SELECT 1 FROM oltp.${ident(table)})`).join(' OR ')}
+          OR ${Object.keys(editable).map(table => `EXISTS (SELECT 1 FROM oltp.${ident(table)})`).join(' OR ')}
             THROW 51202, 'Seed only runs once against an empty installation.', 1;
         INSERT etl.DemoSeed (seed_id) VALUES (1);
       `);
@@ -143,6 +144,7 @@ async function execute(command) {
   try {
     if (command === 'verify') {
       await runFile(pool, 'analytics/02-exercises.sql');
+      await runFile(pool, 'tests/01-snapshot.sql');
       const data = await pool.request().query(`
         SELECT TOP (1) * FROM etl.LoadRun WHERE status='Succeeded' ORDER BY run_id DESC;
         SELECT * FROM dw.SalesMonth ORDER BY month_start;`);

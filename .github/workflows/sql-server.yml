@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      - run: npm ci --ignore-scripts && npm audit --audit-level=high
+      - run: npm ci --ignore-scripts && npm audit --audit-level=high && npm test
       - name: Start private SQL Server and wait for TDS
         shell: bash
         run: |
@@ -55,6 +55,29 @@ jobs:
           npm run db -- etl
           npm run test:integration
           npm run db -- verify
+      - name: Direct SQL client and browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          export SQLCMDPASSWORD="$TH_READ_PASSWORD"
+          docker exec --interactive --env SQLCMDPASSWORD techhealth-ci-sql /opt/mssql-tools18/bin/sqlcmd \
+            -S 127.0.0.1 -C -b -U "${TH_DB}_read" -d "$TH_DB" -i /dev/stdin < sql/analytics/02-exercises.sql
+          npm run test:browser
+      - name: Rebuild a separate fresh fixture
+        env:
+          TH_DB: TechHealth_Test_Rebuild
+          TH_SETUP_TARGET: TechHealth_Test_Rebuild
+        run: |
+          npm run db -- setup
+          npm run db -- seed
+          npm run db -- etl
+          npm run db -- verify
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: techhealth-studio
+          path: evidence/*.jpg
+          retention-days: 14
+          if-no-files-found: error
       - name: Remove ephemeral instance
         if: always()
         run: docker rm --force --volumes techhealth-ci-sql || test -z "$(docker ps -aq --filter name=^/techhealth-ci-sql$)"
