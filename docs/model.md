@@ -1,0 +1,3 @@
+# Source and model
+
+The original OLTP source is available at commit `5865b9cda0d6ade0c0cd8d58afed3082ec388b72` in this repository. The SQL Server export duplicated the modular schema. The canonical source under `sql/` uses the same ten operational tables, names their constraints, qualifies their schemas and treats sales as individual product rows. The original warehouse at [commit b2c0490](https://github.com/afnanadil2007-design/TechHealth-Analytics-Data-Warehouse/tree/b2c04904728c3978ff42d2ed74c3487bf5a49186) contains a planning diagram and 23 empty SQL files. Its README describes pipelines that are absent at that revision. The six dimension and five fact definitions and refresh queries here were implemented from the operational source and the planned grains.

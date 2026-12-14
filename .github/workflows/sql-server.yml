@@ -1,0 +1,60 @@
+name: SQL Server verification
+on:
+  push:
+    branches: [main, release/techhealth-data-platform]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      TH_DB: TechHealth_Test_CI
+      TH_SETUP_TARGET: TechHealth_Test_CI
+      TH_SQL_TRUST_LOCAL: '1'
+      TH_ADMIN_USER: sa
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts && npm audit --audit-level=high
+      - name: Start private SQL Server and wait for TDS
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/sql-server.env
+          for name in TH_ADMIN_PASSWORD TH_READ_PASSWORD TH_WRITE_PASSWORD; do
+            value="Th8!$(openssl rand -hex 24)"
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$name" "$value" >> "$GITHUB_ENV"
+            export "$name=$value"
+          done
+          export MSSQL_SA_PASSWORD="$TH_ADMIN_PASSWORD"
+          docker run --detach --name techhealth-ci-sql --env ACCEPT_EULA=Y --env MSSQL_PID=Developer \
+            --env MSSQL_SA_PASSWORD --publish 127.0.0.1:11433:1433 "$TECHHEALTH_SQL_IMAGE"
+          for attempt in {1..45}; do
+            if npm run db -- probe >/dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          echo 'SQL Server did not accept a TDS connection within the readiness limit.'
+          exit 1
+      - name: Install, seed, exercise and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run db -- setup
+          if npm run db -- setup; then exit 1; fi
+          npm run db -- seed
+          if npm run db -- seed; then exit 1; fi
+          npm run db -- etl
+          npm run test:integration
+          npm run db -- verify
+      - name: Remove ephemeral instance
+        if: always()
+        run: docker rm --force --volumes techhealth-ci-sql || test -z "$(docker ps -aq --filter name=^/techhealth-ci-sql$)"

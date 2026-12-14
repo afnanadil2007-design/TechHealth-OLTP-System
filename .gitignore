@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.local/
+.code-review-graph/
+.vscode/
+evidence/
+*.bak
+*.mdf
+*.ndf
+*.ldf
+playwright-report/
+test-results/

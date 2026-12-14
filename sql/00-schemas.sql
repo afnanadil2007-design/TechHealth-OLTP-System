@@ -1,0 +1,10 @@
+CREATE SCHEMA oltp AUTHORIZATION dbo;
+GO
+CREATE SCHEMA dw AUTHORIZATION dbo;
+GO
+CREATE SCHEMA etl AUTHORIZATION dbo;
+GO
+CREATE TABLE etl.Installation (
+    version int NOT NULL CONSTRAINT PK_Installation PRIMARY KEY,
+    installed_utc datetime2(3) NOT NULL CONSTRAINT DF_Installation_Time DEFAULT SYSUTCDATETIME()
+);
