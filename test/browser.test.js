@@ -16,7 +16,10 @@ test('Studio workflow in Chrome with real SQL Server', {timeout:120000}, async (
   page.on('pageerror',error => errors.push(error.message));
   const evidence = process.env.TH_SCREENSHOTS ?? 'evidence';
   await mkdir(evidence,{recursive:true});
-  const screenshot = name => page.screenshot({path:`${evidence}/${name}.jpg`,quality:86,animations:'disabled'});
+  const screenshot = async name => {
+    await page.evaluate(() => window.scrollTo(0,0));
+    return page.screenshot({path:`${evidence}/${name}.jpg`,quality:86,animations:'disabled'});
+  };
   const heading = text => page.getByRole('heading',{name:text,exact:true}).waitFor();
   const navigation = text => page.getByRole('navigation').getByRole('link',{name:text,exact:true}).click();
   const login = async (username,password) => {

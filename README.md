@@ -22,6 +22,10 @@ Each refresh rebuilds one consistent snapshot, validates fact counts and net sal
 
 Studio is a loopback Node.js application using the maintained `mssql` driver and browser-native HTML, CSS and JavaScript. It displays catalog-derived foreign keys, supports eligible operational CRUD and appends sale rows. A separate SQL reader runs saved SQL examples and constrained, bounded custom SELECTs. The operator can refresh the warehouse through the same procedure used by the CLI. An optional viewer can browse and query with read-only application access.
 
+![SQL Workspace showing six synthetic sale rows returned from SQL Server](docs/assets/studio-query.jpg)
+
+Studio screenshot from [the SQL Server browser run](https://github.com/afnanadil2007-design/TechHealth-OLTP-System/actions/runs/49342074634). The [model diagrams](docs/model.md) show the operational and warehouse relationships.
+
 ## Run locally
 
 Use Node.js 22+ and an isolated SQL Server 2022+ development instance. The [operations guide](docs/operations.md) has the exact loopback container, secure bootstrap, VS Code and demo instructions.
@@ -43,5 +47,14 @@ Supply the bootstrap and runtime credentials before these commands as shown in t
 - [Data model, relationship diagrams, fact mappings and provenance](docs/model.md)
 - [SQL exercises](sql/analytics/02-exercises.sql) and [reversible operator practice](sql/analytics/03-operator-practice.sql)
 - [Runtime verification workflow](.github/workflows/sql-server.yml), [SQL and permission tests](test/integration.test.js), [API tests](test/api.test.js) and [browser walkthrough test](test/browser.test.js)
+
+| Verified check | Result on the [first full passing candidate](https://github.com/afnanadil2007-design/TechHealth-OLTP-System/actions/runs/49342074634) |
+|---|---|
+| `npm test` | 4 passed |
+| SQL Server install, seed, refresh and recovery | Clean install and independent rebuild passed on SQL Server 2022 Developer |
+| `npm run test:integration` | 12 SQL and API checks passed |
+| sqlcmd and `npm run test:browser` | Reader queries, rollback exercise and end-to-end Studio walkthrough passed |
+
+[Verification notes and current workflow runs](docs/verification.md).
 
 This is a synthetic academic project. Runtime permissions are designed for the local demo and single-operator workflow. Historical warehouse versions, incremental ingestion, hosted deployment, clinical use and Power BI are outside its scope.

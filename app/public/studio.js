@@ -434,15 +434,17 @@ async function etl() {
     const controls = group('toolbar');
     if (values.role === 'operator') controls.append(start);
     controls.append(button('Reload history',() => load().catch(error => message(error.message,true))));
+    const history = dataGrid(
+      ['Run','Status','Started','Ended','Duration','Dimensions','Sales','Metrics','Devices','Tickets','Assignments','Net sales','Error'],
+      runs.map(run => ({
+        Run:run.run_id,Status:run.status,Started:run.started_utc,Ended:run.ended_utc,Duration:duration(run),
+        Dimensions:run.dimension_rows,Sales:run.sales_rows,Metrics:run.metric_rows,Devices:run.device_rows,
+        Tickets:run.ticket_rows,Assignments:run.assignment_rows, 'Net sales':run.sales_total,
+        Error:run.error_number ? `${run.error_number}: ${run.error_summary}` : '',
+      })),'Warehouse load history');
+    history.classList.add('etl-history');
     panel.replaceChildren(controls,active ? node('p','Refresh in progress…',{role:'status'}) : node('p',
-      'A successful refresh replaces the warehouse snapshot and reconciles source totals.',{class:'muted'}),
-      dataGrid(['Run','Status','Started','Ended','Duration','Dimensions','Sales','Metrics','Devices','Tickets','Assignments','Net sales','Error'],
-        runs.map(run => ({
-          Run:run.run_id,Status:run.status,Started:run.started_utc,Ended:run.ended_utc,Duration:duration(run),
-          Dimensions:run.dimension_rows,Sales:run.sales_rows,Metrics:run.metric_rows,Devices:run.device_rows,
-          Tickets:run.ticket_rows,Assignments:run.assignment_rows, 'Net sales':run.sales_total,
-          Error:run.error_number ? `${run.error_number}: ${run.error_summary}` : '',
-        })),'Warehouse load history'));
+      'A successful refresh replaces the warehouse snapshot and reconciles source totals.',{class:'muted'}),history);
   }
   async function refresh() {
     loading = start.disabled = true;
