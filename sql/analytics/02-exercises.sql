@@ -53,3 +53,13 @@ ORDER BY month_start,ticket_status;
 SELECT c.coach_id,COUNT_BIG(*) AS open_ended_assignments
 FROM dw.FactCoachAssignment AS a JOIN dw.DimCoach AS c ON c.coach_key = a.coach_key
 WHERE a.end_date_key IS NULL GROUP BY c.coach_id ORDER BY c.coach_id;
+
+-- Rank customers with measured stress by mean reported level. This is fictional wellness data.
+SELECT TOP (10) user_id,AVG(avg_stress_level) AS mean_stress
+FROM oltp.UserHealthSummary GROUP BY user_id
+HAVING COUNT(avg_stress_level)>0 ORDER BY mean_stress DESC,user_id;
+
+-- Paired per-customer averages for exploratory plotting. Each row is one customer.
+SELECT user_id,AVG(avg_sleep_hours) AS mean_sleep_hours,
+    AVG(CONVERT(decimal(19,2),avg_daily_steps)) AS mean_daily_steps
+FROM oltp.UserHealthSummary GROUP BY user_id ORDER BY mean_daily_steps DESC,user_id;

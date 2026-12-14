@@ -36,7 +36,7 @@ jobs:
             export "$name=$value"
           done
           export MSSQL_SA_PASSWORD="$TH_ADMIN_PASSWORD"
-          docker run --detach --name techhealth-ci-sql --env ACCEPT_EULA=Y --env MSSQL_PID=Developer \
+          timeout 240 docker run --detach --name techhealth-ci-sql --env ACCEPT_EULA=Y --env MSSQL_PID=Developer \
             --env MSSQL_SA_PASSWORD --publish 127.0.0.1:11433:1433 "$TECHHEALTH_SQL_IMAGE"
           for attempt in {1..45}; do
             if npm run db -- probe >/dev/null 2>&1; then exit 0; fi
@@ -62,6 +62,11 @@ jobs:
           export SQLCMDPASSWORD="$TH_READ_PASSWORD"
           docker exec --interactive --env SQLCMDPASSWORD techhealth-ci-sql /opt/mssql-tools18/bin/sqlcmd \
             -S 127.0.0.1 -C -b -U "${TH_DB}_read" -d "$TH_DB" -i /dev/stdin < sql/analytics/02-exercises.sql
+          docker exec --interactive --env SQLCMDPASSWORD techhealth-ci-sql /opt/mssql-tools18/bin/sqlcmd \
+            -S 127.0.0.1 -C -b -U "${TH_DB}_read" -d "$TH_DB" -i /dev/stdin < sql/tests/02-index-io.sql
+          export SQLCMDPASSWORD="$TH_WRITE_PASSWORD"
+          docker exec --interactive --env SQLCMDPASSWORD techhealth-ci-sql /opt/mssql-tools18/bin/sqlcmd \
+            -S 127.0.0.1 -C -b -U "${TH_DB}_write" -d "$TH_DB" -i /dev/stdin < sql/analytics/03-operator-practice.sql
           npm run test:browser
       - name: Rebuild a separate fresh fixture
         env:
@@ -72,6 +77,16 @@ jobs:
           npm run db -- seed
           npm run db -- etl
           npm run db -- verify
+          export SQLCMDPASSWORD="$TH_READ_PASSWORD"
+          if output=$(docker exec --env SQLCMDPASSWORD techhealth-ci-sql /opt/mssql-tools18/bin/sqlcmd \
+              -S 127.0.0.1 -C -b -U TechHealth_Test_CI_read -d "$TH_DB" -Q 'SELECT DB_NAME();' 2>&1); then
+            echo 'The CI reader accessed the rebuild database.'
+            exit 1
+          fi
+          case "$output" in
+            *"Cannot open database"* ) echo 'CI reader was denied access to the isolated rebuild database.' ;;
+            * ) echo 'Could not confirm the database access denial.'; exit 1 ;;
+          esac
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: techhealth-studio

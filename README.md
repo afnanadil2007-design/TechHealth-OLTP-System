@@ -1,5 +1,47 @@
 # TechHealth Data Platform
 
-TechHealth models activity devices, coaching, product sales and customer support with fictional data. The normalized operational tables hold editable business records. A dimensional warehouse publishes a separate snapshot for analysis inside the same SQL Server database.
+TechHealth models device retail, coaching and customer support using fictional records in SQL Server. The normalized operational schema holds individual business records and enforces their relationships. The warehouse reshapes those records into facts and dimensions for analysis, and the local Data Studio makes both layers visible.
 
-This is a release candidate. SQL Server integration runs on the candidate branch. See [the schema and source inventory](docs/model.md) for the mapping and run instructions as verification proceeds.
+```mermaid
+flowchart LR
+    subgraph SQLServer["One SQL Server database"]
+        O["oltp · Operational tables"] --> E["etl · Validated refresh"]
+        E --> D["dw · Facts and dimensions"]
+        D --> A["dw · Analytical views"]
+    end
+    Studio["Local Data Studio and VS Code"] --- SQLServer
+```
+
+A sale row records one product and customer. The fixture's S002 sale is two 20.00 straps discounted by 10%, for 36.00 in net demo currency. Its product and customer resolve to warehouse dimension keys on refresh. The sale joins the January total of 231.00. Adding another operational sale changes the warehouse only after refresh, and a rerun keeps one warehouse fact per sale ID.
+
+## Database and Studio
+
+The ten operational tables retain source business keys, explicit foreign keys and checks, date and decimal types and a transactional steps audit. Eight explicit operational indexes cover selected joins and filters. The warehouse has six dimensions and five facts. Its five grains are sale row, customer-month, current device, support ticket and coaching assignment. The schemas share one engine, storage and compute.
+
+Each refresh rebuilds one consistent snapshot, validates fact counts and net sales, and commits it with the successful load receipt. A failed load leaves the previous snapshot available. Warehouse identity keys can change on rebuild. Current attributes replace older attributes.
+
+Studio is a loopback Node.js application using the maintained `mssql` driver and browser-native HTML, CSS and JavaScript. It displays catalog-derived foreign keys, supports eligible operational CRUD and appends sale rows. A separate SQL reader runs saved SQL examples and constrained, bounded custom SELECTs. The operator can refresh the warehouse through the same procedure used by the CLI. An optional viewer can browse and query with read-only application access.
+
+## Run locally
+
+Use Node.js 22+ and an isolated SQL Server 2022+ development instance. The [operations guide](docs/operations.md) has the exact loopback container, secure bootstrap, VS Code and demo instructions.
+
+```bash
+npm ci --ignore-scripts
+npm run db -- probe
+npm run db -- setup
+npm run db -- seed
+npm run db -- etl
+npm run db -- verify
+npm start
+```
+
+Supply the bootstrap and runtime credentials before these commands as shown in the guide. Open http://127.0.0.1:18742. Setup requires an unused database name. Seed requires an empty installation. Studio restarts preserve SQL data. Use **Ctrl+C** to stop Studio and the guide's fresh-target procedure to reproduce the original fixture.
+
+## Model and verification
+
+- [Data model, relationship diagrams, fact mappings and provenance](docs/model.md)
+- [SQL exercises](sql/analytics/02-exercises.sql) and [reversible operator practice](sql/analytics/03-operator-practice.sql)
+- [Runtime verification workflow](.github/workflows/sql-server.yml), [SQL and permission tests](test/integration.test.js), [API tests](test/api.test.js) and [browser walkthrough test](test/browser.test.js)
+
+This is a synthetic academic project. Runtime permissions are designed for the local demo and single-operator workflow. Historical warehouse versions, incremental ingestion, hosted deployment, clinical use and Power BI are outside its scope.

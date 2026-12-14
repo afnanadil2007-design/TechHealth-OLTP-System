@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { get } from 'node:http';
 import { after, before, test } from 'node:test';
 import { connect, target } from '../app/database.js';
 import { request, serve, tablePath } from './studio-fixture.js';
@@ -23,6 +24,13 @@ after(async () => {
 
 test('session, host, request bounds and viewer authorization',async () => {
   assert.equal((await call('overview')).status,401);
+  const deniedHost = await new Promise((resolve,reject) => {
+    get(`${app.origin}/api/session`,{headers:{Host:'localhost'}},res => {
+      res.resume();
+      resolve(res.statusCode);
+    }).on('error',reject);
+  });
+  assert.equal(deniedHost,403);
   assert.equal((await call('overview',{cookie:viewer})).body.counts.database_name,target());
   assert.equal((await call('login',{data:{username:'operator',password:'incorrect'}})).status,401);
   assert.equal((await call('etl',{cookie:viewer,data:{}})).status,403);
@@ -122,4 +130,22 @@ test('restart keeps SQL data and invalidates in-memory sessions',async () => {
   const signed = await call('login',{data:{username:'operator',password:app.operator}});
   op = signed.cookie;
   assert.equal((await call('overview',{cookie:op})).body.last.sales_total,284.74);
+});
+
+
+test('unavailable database produces a bounded response after successful authentication',async () => {
+  const previous = process.env.TH_SQL_PORT;
+  process.env.TH_SQL_PORT = '1';
+  const isolated = await serve();
+  try {
+    const session = await request(isolated.origin,'login',{data:{username:'operator',password:isolated.operator}});
+    assert.equal(session.status,200);
+    const result = await request(isolated.origin,'overview',{cookie:session.cookie});
+    assert.equal(result.status,503);
+    assert.equal(result.body.error,'The database operation could not complete. Check the local connection and load history.');
+  } finally {
+    if (previous === undefined) delete process.env.TH_SQL_PORT;
+    else process.env.TH_SQL_PORT = previous;
+    await isolated.close();
+  }
 });

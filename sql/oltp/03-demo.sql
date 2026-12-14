@@ -1,9 +1,11 @@
 -- Fixed, fictional fixture. Only the guarded seed command runs this file.
 INSERT oltp.GeoLocation (city,state,country) VALUES
     ('Aster Bay','Northbank','Exampleland'), ('Juniper Port',NULL,'Exampleland');
+DECLARE @aster int = (SELECT location_id FROM oltp.GeoLocation WHERE city='Aster Bay' AND country='Exampleland');
+DECLARE @juniper int = (SELECT location_id FROM oltp.GeoLocation WHERE city='Juniper Port' AND country='Exampleland');
 INSERT oltp.Customers (user_id,age,gender,occupation,income_bracket,registration_date,subscription_type,location_id) VALUES
-    ('U001',31,'F','Illustrator','Middle','20250101','Basic',1),
-    ('U002',45,'M',NULL,NULL,'20250102','Premium',2),
+    ('U001',31,'F','Illustrator','Middle','20250101','Basic',@aster),
+    ('U002',45,'M',NULL,NULL,'20250102','Premium',@juniper),
     ('U003',28,'F','Technician','Middle','20250210','Enterprise',NULL);
 INSERT oltp.Products (product_id,product_name,product_category) VALUES
     ('P-BAND','Aster Activity Band','Device'), ('P-STRAP','Juniper Strap','Accessory'),

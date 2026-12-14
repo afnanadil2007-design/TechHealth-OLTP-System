@@ -42,7 +42,7 @@ function select(options,current) {
 }
 
 function heading(title,text) {
-  return group('intro',node('h1',title),node('p',text,{class:'muted'}));
+  return group('intro',node('h1',title,{tabindex:'-1'}),node('p',text,{class:'muted'}));
 }
 
 function message(text,error = false) {
@@ -306,6 +306,7 @@ async function editDialog(table,action,row) {
       await api(`table?${new URLSearchParams({name:table.name,action})}`,data);
       dialog.close();
       await render(`Row ${{create:'created',update:'updated',delete:'deleted'}[action]} in SQL Server.`);
+      view.querySelector('h1')?.focus();
     } catch (ex) {
       error.textContent = ex.message;
     } finally {
