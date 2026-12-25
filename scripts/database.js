@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { connect, errorCode, ident, roleLogin, sql, target } from '../app/database.js';
+import { connect, databaseRole, errorCode, ident, roleLogin, sql, target } from '../app/database.js';
 import { batches } from './batches.js';
 
 const install = ['00-schemas.sql', 'oltp/01-tables.sql', 'oltp/02-programmability.sql',
@@ -76,18 +76,18 @@ async function setup() {
     await atomic(pool, async connection => {
       for (const file of install) await runFile(connection, file);
       await connection.request().batch(`
-        CREATE ROLE techhealth_read AUTHORIZATION dbo;
-        CREATE ROLE techhealth_write AUTHORIZATION dbo;
+        CREATE ROLE ${databaseRole.read} AUTHORIZATION dbo;
+        CREATE ROLE ${databaseRole.write} AUTHORIZATION dbo;
         CREATE USER ${ident(roleLogin('read'))} FOR LOGIN ${ident(roleLogin('read'))};
         CREATE USER ${ident(roleLogin('write'))} FOR LOGIN ${ident(roleLogin('write'))};
-        ALTER ROLE techhealth_read ADD MEMBER ${ident(roleLogin('read'))};
-        ALTER ROLE techhealth_write ADD MEMBER ${ident(roleLogin('write'))};
-        GRANT SELECT ON SCHEMA::oltp TO techhealth_read;
-        GRANT SELECT ON SCHEMA::dw TO techhealth_read;
-        GRANT SELECT ON etl.LoadRun TO techhealth_read;
-        GRANT SELECT ON etl.Installation TO techhealth_read,techhealth_write;
-        GRANT EXECUTE ON etl.RefreshWarehouse TO techhealth_write;
-        GRANT EXECUTE ON oltp.ResolveServiceTickets TO techhealth_write;
+        ALTER ROLE ${databaseRole.read} ADD MEMBER ${ident(roleLogin('read'))};
+        ALTER ROLE ${databaseRole.write} ADD MEMBER ${ident(roleLogin('write'))};
+        GRANT SELECT ON SCHEMA::oltp TO ${databaseRole.read};
+        GRANT SELECT ON SCHEMA::dw TO ${databaseRole.read};
+        GRANT SELECT ON etl.LoadRun TO ${databaseRole.read};
+        GRANT SELECT ON etl.Installation TO ${databaseRole.read},${databaseRole.write};
+        GRANT EXECUTE ON etl.RefreshWarehouse TO ${databaseRole.write};
+        GRANT EXECUTE ON oltp.ResolveServiceTickets TO ${databaseRole.write};
         CREATE TABLE etl.DemoSeed (seed_id int CONSTRAINT PK_DemoSeed PRIMARY KEY);
       `);
       for (const [table,key] of Object.entries(editable)) {
@@ -103,9 +103,9 @@ async function setup() {
         const columns = recordset.map(c => ident(c.name)).join(',');
         // Sales can be inserted; corrections and deletes require a DBA-approved SQL workflow.
         const mutation = table === 'Sales' ? 'INSERT' : 'INSERT, DELETE';
-        await connection.request().batch(`GRANT ${mutation} ON ${object} TO techhealth_write;
-          ${table === 'Sales' ? '' : `GRANT UPDATE ON ${object} (${columns}) TO techhealth_write;
-            GRANT SELECT ON ${object} (${ident(key)}) TO techhealth_write;`}`);
+        await connection.request().batch(`GRANT ${mutation} ON ${object} TO ${databaseRole.write};
+          ${table === 'Sales' ? '' : `GRANT UPDATE ON ${object} (${columns}) TO ${databaseRole.write};
+            GRANT SELECT ON ${object} (${ident(key)}) TO ${databaseRole.write};`}`);
       }
       await connection.request().batch('INSERT etl.Installation (version) VALUES (1);');
     });

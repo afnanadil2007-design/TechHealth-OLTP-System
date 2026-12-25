@@ -4,6 +4,7 @@ import { batches } from '../scripts/batches.js';
 import { compileQuery, examples } from '../app/query.js';
 import { bind } from '../app/catalog.js';
 import { localAuth, passwordHash } from '../app/auth.js';
+import { databaseRole, roleLogin } from '../app/database.js';
 
 test('batch splitter ignores quoted and commented GO, rejects directives', () => {
   const source = "SELECT 'alpha\nGO\nbeta';\n/* block\n/* nested */\nGO\n*/\nGO -- split\nSELECT [a]]b];";
@@ -14,6 +15,21 @@ test('batch splitter ignores quoted and commented GO, rejects directives', () =>
   assert.throws(() => batches('SELECT 1\nGO 2'));
   assert.throws(() => batches(':r another.sql'));
   assert.throws(() => batches("SELECT 'missing"));
+});
+
+test('runtime logins never share a case-insensitive name with a database role', () => {
+  const original = process.env.TH_DB;
+  try {
+    for (const name of [undefined,'TechHealth','TechHealth_Demo_2','TechHealth_Test_CI']) {
+      if (name === undefined) delete process.env.TH_DB;
+      else process.env.TH_DB = name;
+      const logins = ['read','write'].map(role => roleLogin(role).toLowerCase());
+      for (const role of Object.values(databaseRole)) assert.ok(!logins.includes(role.toLowerCase()),`${name}: ${role}`);
+    }
+  } finally {
+    if (original === undefined) delete process.env.TH_DB;
+    else process.env.TH_DB = original;
+  }
 });
 
 const metadata = {tables:[{

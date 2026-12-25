@@ -17,7 +17,7 @@ BEGIN
     SET XACT_ABORT ON;
     DECLARE @lock int, @run bigint;
     EXEC @lock = sys.sp_getapplock @Resource = N'TechHealth.WarehouseRefresh',
-        @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0, @DbPrincipal = 'techhealth_write';
+        @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0, @DbPrincipal = 'techhealth_writer';
     IF @lock < 0 THROW 51101, 'A warehouse refresh is already in progress.', 1;
 
     BEGIN TRY
@@ -160,10 +160,10 @@ BEGIN
             UPDATE etl.LoadRun SET ended_utc = SYSUTCDATETIME(), status = 'Failed', error_number = ERROR_NUMBER(),
                 error_summary = 'Refresh rolled back. See the database error returned to the caller.'
             WHERE run_id = @run;
-        EXEC sys.sp_releaseapplock @Resource = N'TechHealth.WarehouseRefresh', @LockOwner = 'Session', @DbPrincipal = 'techhealth_write';
+        EXEC sys.sp_releaseapplock @Resource = N'TechHealth.WarehouseRefresh', @LockOwner = 'Session', @DbPrincipal = 'techhealth_writer';
         THROW;
     END CATCH;
-    EXEC sys.sp_releaseapplock @Resource = N'TechHealth.WarehouseRefresh', @LockOwner = 'Session', @DbPrincipal = 'techhealth_write';
+    EXEC sys.sp_releaseapplock @Resource = N'TechHealth.WarehouseRefresh', @LockOwner = 'Session', @DbPrincipal = 'techhealth_writer';
     SELECT run_id,status,sales_rows,metric_rows,device_rows,ticket_rows,assignment_rows,dimension_rows,sales_total
     FROM etl.LoadRun WHERE run_id = @run;
 END;
