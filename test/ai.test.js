@@ -79,6 +79,9 @@ test('retrieval honors typed identifiers and completes the join path',async () =
   assert.ok(layered.objects.some(item => item.name === 'dw.DimProduct'),'the joinable counterpart in the same layer is supplied');
   const dated = await context('x',['dw.FactHealthMetrics']);
   assert.ok(dated.objects.some(item => item.name === 'dw.DimDate'),'a fact brings its calendar');
+  const entity = await context('steps for each customer',['dw.FactHealthMetrics']);
+  assert.ok(entity.objects.some(item => item.name === 'dw.DimCustomer'),'an entity named in the question brings its dimension');
+  assert.ok(entity.objects.length <= 8);
 });
 
 test('a valid draft is returned and the request carries schema only',async () => {
@@ -99,6 +102,8 @@ test('invalid SQL gets one correction and then is reported as invalid',async () 
   const good = 'SELECT s.sale_id FROM oltp.Sales AS s';
   const fixed = await run((_,call) => reply(draft({ sql:call === 1 ? 'SELECT s.nothing FROM oltp.Sales AS s' : good })));
   assert.deepEqual([fixed.result.outcome,fixed.result.attempts,fixed.result.sql],['query',2,good]);
+  const windows = await run(() => reply(draft({ sql:' SELECT s.sale_id\r\nFROM oltp.Sales AS s\r\n' })));
+  assert.equal(windows.result.sql,'SELECT s.sale_id\nFROM oltp.Sales AS s','text matches what a browser editor holds');
   assert.match(fixed.sent[1].body.messages.at(-1).content,/nothing is not a column/);
   for (const sql of ['DROP TABLE oltp.Sales;','SELECT 1; DELETE FROM oltp.Sales','SELECT c.contact_email FROM oltp.Coaches c','SELECT * FROM sys.sql_logins']) {
     const { result,sent } = await run(() => reply(draft({ sql })));

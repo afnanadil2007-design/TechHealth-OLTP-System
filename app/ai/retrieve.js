@@ -61,10 +61,15 @@ export async function retrieve({ question,pinned = [],metadata,index,embedder })
   const ranked = [...found.values()].sort((a,b) => b.score - a.score || a.name.localeCompare(b.name));
   const chosen = new Map(ranked.slice(0,Math.max(settings.objects,pinned.length + 2)).map(item => [item.name,item]));
 
-  // A fact stores dates as keys, so it is only usable by month or day together with the calendar.
-  const fact = [...chosen.keys()].find(name => byName.get(name).kind === 'Fact' &&
-    scope.relationships.some(edge => edge.child === name && edge.parent === 'dw.DimDate'));
-  if (fact && !chosen.has('dw.DimDate')) chosen.set('dw.DimDate',{ name:'dw.DimDate',reasons:[`calendar for ${fact}`] });
+  // A fact holds only keys, so it needs its calendar and the dimension of any entity the question names.
+  for (const fact of [...chosen.keys()].filter(name => byName.get(name).kind === 'Fact')) {
+    for (const { child,parent } of scope.relationships) {
+      if (child !== fact || chosen.has(parent) || chosen.size >= settings.limit) continue;
+      const entity = parent.replace('dw.Dim','').toLowerCase();
+      if (entity === 'date') chosen.set(parent,{ name:parent,reasons:[`calendar for ${fact}`] });
+      else if (new RegExp(`\\b${entity}`,'i').test(question)) chosen.set(parent,{ name:parent,reasons:[`names the ${entity} in ${fact}`] });
+    }
+  }
   // The same entity exists in both layers. Supply the version that joins to the tables already chosen.
   for (const name of [...chosen.keys()]) for (const edge of businessLinks.filter(item => item.one)) {
     const other = edge.child === name ? edge.parent : edge.parent === name ? edge.child : undefined;

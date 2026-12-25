@@ -82,6 +82,14 @@ test('Ask AI workflow in Chrome',{ timeout:120000 },async () => {
     assert.ok(sent.at(-1).body.messages[1].content.includes('PREVIOUS SQL'));
     assert.deepEqual(runs,[]);
 
+    // A refused refinement keeps the SQL and shows its review again before it can be approved.
+    answer = () => reply(draft({ outcome:'unsupported',explanation:'No such data.' }));
+    await page.getByLabel('Change it in plain English').fill('Add the advertising cost of these sales');
+    await press('Refine SQL');
+    await stage('Not supported.');
+    await page.getByText('Reads dw.DimCustomer, dw.FactSales').waitFor();
+    assert.equal(await editor.inputValue(),top);
+
     // A direct edit withdraws approval at once, then the server checks the new text.
     const edited = top.replace('AS net_sales','AS net_sales, COUNT(*) AS purchases');
     await editor.fill(edited);

@@ -164,15 +164,16 @@ export async function generate({ provider,validate,signal,...input }) {
       if (!(error instanceof InvalidOutput)) throw error;
       return { outcome:'invalid',message:error.message,sql:last?.sql ?? '',attempts,tokens,model };
     }
+    output.sql = output.sql.replace(/\r\n?/g,'\n').trim(); // The review is bound to the text as a browser editor holds it.
     const shared = { explanation:output.explanation,assumptions:output.assumptions,attempts,tokens,model };
     if (output.outcome === 'clarify') return { outcome:'clarify',clarification:output.clarification,...shared };
     if (output.outcome === 'unsupported') return { outcome:'unsupported',...shared };
     try {
       await validate(output.sql);
-      return { outcome:'query',sql:output.sql.trim(),...shared };
+      return { outcome:'query',sql:output.sql,...shared };
     } catch (error) {
       if (!(error instanceof Problem) || error.status !== 400) throw error;
-      last = { sql:output.sql.trim(),message:error.message };
+      last = { sql:output.sql,message:error.message };
       messages.push({ role:'assistant',content:JSON.stringify(output) },
         { role:'user',content:`The validator rejected that SQL: ${JSON.stringify(error.message)} Return a corrected response under the same rules.` });
     }

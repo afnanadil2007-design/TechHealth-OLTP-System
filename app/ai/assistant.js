@@ -117,7 +117,7 @@ export function assistant({ provider = chatProvider(),embedder = localEmbedder()
         const scope = visible(metadata);
         let checked;
         const result = await generate({ provider,signal,question,turns,sql,context,today:new Date(now()).toISOString().slice(0,10),
-          validate:async draft => { checked = await inspect(pool,scope,draft.trim()); } });
+          validate:async draft => { checked = await inspect(pool,scope,draft); } });
         if (signal.aborted) throw new Problem(499,'Request cancelled.');
         result.durationMs = Math.round(performance.now() - started);
         if (['query','clarify'].includes(result.outcome)) {

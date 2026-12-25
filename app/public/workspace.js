@@ -131,10 +131,8 @@ export function createWorkspace({ node,group,button,label,select,dataGrid,api })
         const data = await api('ai/review',{ text });
         if (mine !== revision) return;
         accept(data);
-        if (!quiet) {
-          showReview(data);
-          say('Ready for review.','The SQL is valid and has not run.');
-        }
+        showReview(data);
+        if (!quiet) say('Ready for review.','The SQL is valid and has not run.');
       } catch (error) {
         if (mine === revision && !quiet) say('Not runnable.',error.message,true);
       }
