@@ -10,6 +10,10 @@ export function target() {
   return database;
 }
 
+// Role names must differ from every roleLogin() value. SQL Server compares them case-insensitively,
+// and logins, users and roles named TechHealth_read and techhealth_read would collide.
+export const databaseRole = { read: 'techhealth_reader', write: 'techhealth_writer' };
+
 export function roleLogin(role) {
   return `${target()}_${role}`;
 }
@@ -40,7 +44,7 @@ export async function connect(role, database = target(), timeout = 5000) {
     if (role !== 'admin') {
       const { recordset: [state] } = await pool.request().query(`
         SELECT DB_NAME() AS db, ORIGINAL_LOGIN() AS login_name, USER_NAME() AS database_user,
-          IS_ROLEMEMBER('techhealth_${role}') AS member, IS_ROLEMEMBER('db_owner') AS owner_role,
+          COALESCE(IS_ROLEMEMBER('${databaseRole[role]}'),IS_ROLEMEMBER('techhealth_${role}')) AS member, IS_ROLEMEMBER('db_owner') AS owner_role,
           IS_SRVROLEMEMBER('sysadmin') AS admin_role, HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','CONTROL') AS control_db,
           (SELECT MAX(version) FROM etl.Installation) AS version`);
       if (state.db !== target() || state.login_name !== user || state.database_user !== user ||

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { connect, sql, target } from '../app/database.js';
+import { connect, databaseRole, sql, target } from '../app/database.js';
 
 let admin, reader, writer;
 const refresh = () => writer.request().execute('etl.RefreshWarehouse');
@@ -125,7 +125,7 @@ test('ETL lock serializes callers', async () => {
   try {
     await lock.request().query(`DECLARE @result int;
       EXEC @result=sys.sp_getapplock @Resource=N'TechHealth.WarehouseRefresh',@LockMode='Exclusive',
-        @LockOwner='Transaction',@LockTimeout=0,@DbPrincipal='techhealth_write';
+        @LockOwner='Transaction',@LockTimeout=0,@DbPrincipal='techhealth_writer';
       IF @result < 0 THROW 51901, 'Could not acquire test lock.', 1;`);
     await assert.rejects(refresh(),errorNumber(51101));
   } finally {
@@ -145,6 +145,18 @@ test('direct database identities have distinct grants', async () => {
   await assert.rejects(via(writer,"DELETE FROM oltp.Sales WHERE 1=0"),errorNumber(229));
   assert.deepEqual(await via(reader,`SELECT HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','EXECUTE') AS broad_execute,
     (SELECT COUNT(*) FROM sys.fn_my_permissions(NULL,'SERVER') WHERE permission_name='CONTROL SERVER') AS server_control`),[{broad_execute:0,server_control:0}]);
+});
+
+test('installations with the original role names still connect', async () => {
+  const rename = (from,to) => admin.request().batch(`ALTER ROLE ${from} WITH NAME = ${to}`);
+  for (const role of ['read','write']) {
+    await rename(databaseRole[role],`techhealth_${role}`);
+    try {
+      await (await connect(role)).close();
+    } finally {
+      await rename(`techhealth_${role}`,databaseRole[role]);
+    }
+  }
 });
 
 test('read request cancellation, timeout, and pool reuse',async () => {

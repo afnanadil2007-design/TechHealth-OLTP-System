@@ -68,6 +68,15 @@ jobs:
           docker exec --interactive --env SQLCMDPASSWORD techhealth-ci-sql /opt/mssql-tools18/bin/sqlcmd \
             -S 127.0.0.1 -C -b -U "${TH_DB}_write" -d "$TH_DB" -i /dev/stdin < sql/analytics/03-operator-practice.sql
           npm run test:browser
+      - name: Install the documented default database name
+        env:
+          TH_DB: TechHealth
+          TH_SETUP_TARGET: TechHealth
+        run: |
+          npm run db -- setup
+          npm run db -- seed
+          npm run db -- etl
+          npm run db -- verify
       - name: Rebuild a separate fresh fixture
         env:
           TH_DB: TechHealth_Test_Rebuild

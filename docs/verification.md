@@ -9,6 +9,7 @@ The [SQL Server workflow](../.github/workflows/sql-server.yml) installs an empty
 | `npm run test:integration` | 12 passed. Constraints, rollback and audit, ETL rollback and retry, exclusivity, separate SQL identities, time limits and cancellation. API coverage includes all editable entities, append-only sale rows, viewer denial, pagination, row cap, login, Host/Origin, request limits, restart and connection failure |
 | SQL exercises and client | Reader `sqlcmd` executed the analytical pack. Writer `sqlcmd` ran the rollback exercise and refresh. The January U001 sales filter returned S001 and S002. SQL Server reported six logical Sales reads and zero physical reads on that fixture |
 | `npm run test:browser` | Chrome passed schema inspection, persisted CRUD and error handling, SQL example and write rejection, ETL, April analytics, responsive width, Escape and viewer/logout checks |
+| Default name | The workflow also installs, seeds, loads and verifies `TechHealth`, the documented default. Runs before this check covered only `TechHealth_Test_*` names and missed a login and role name collision |
 | Recovery and isolation | A second empty TechHealth test database reproduced the snapshot. The original test reader was denied access to the rebuild database |
 | Package and source review | Lockfile install and npm audit passed. Gitleaks scanned the candidate source and both original repositories' relevant histories. Separate self-review covered source grain, data handling and runtime authority |
 
