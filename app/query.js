@@ -1,5 +1,6 @@
-import { Problem, quoteName } from './catalog.js';
-import { ident, sql } from './database.js';
+import { Problem } from './catalog.js';
+import { sql } from './database.js';
+import { compileSelect, rowLimit } from './select.js';
 
 const select = (object, order) => `SELECT TOP (101) * FROM ${object} ORDER BY ${order}`;
 export const examples = {
@@ -24,28 +25,44 @@ FROM monthly ORDER BY month_start`,
   },
 };
 
-export function compileQuery(input, metadata) {
-  if (typeof input !== 'string' || input.length > 1600) throw new Problem(400,'Use at most 1,600 SQL characters.');
-  const text = input.trim();
-  const saved = Object.values(examples).find(example => example.text === text);
-  if (saved) return saved.text;
-  const column = '[A-Za-z_][A-Za-z0-9_]*';
-  const pattern = new RegExp(`^SELECT\\s+(\\*|${column}(?:\\s*,\\s*${column})*)\\s+FROM\\s+(${column}\\.${column})(?:\\s+ORDER\\s+BY\\s+(${column})(?:\\s+(ASC|DESC))?)?$`,'i');
-  const match = pattern.exec(text);
-  if (!match) throw new Problem(400,'Use a saved example or SELECT columns FROM schema.object with optional ORDER BY.');
-  const [,list,name,sort,direction] = match;
-  const table = metadata.tables.find(item => item.name.toLowerCase() === name.toLowerCase());
-  if (!table) throw new Problem(400,'Select an available table or view.');
-  const known = new Map(table.columns.map(col => [col.name.toLowerCase(),col.name]));
-  const fields = list === '*' ? table.columns.map(col => col.name) :
-    list.split(',').map(field => known.get(field.trim().toLowerCase()));
-  const sorted = sort && known.get(sort.toLowerCase());
-  if (fields.some(field => !field) || (sort && !sorted) || fields.length !== new Set(fields).size) {
-    throw new Problem(400,'Use distinct column names from the selected object.');
+export const compileQuery = (text,metadata) => compileSelect(text,metadata);
+
+// SQL Server messages for statements it refuses. They describe the query, not the connection.
+function explained(failure) {
+  const error = failure.precedingErrors?.[0] ?? failure;
+  if (failure.code === 'EREQUEST' && error.number > 0 && error.class >= 11 && error.class <= 16 && ![229,230,1205].includes(error.number)) {
+    return new Problem(400,`SQL Server rejected the query: ${error.message.replace(/\s+/g,' ').slice(0,240)}`);
   }
-  const order = table.key.filter(key => key !== sorted).map(ident);
-  if (sorted) order.unshift(`${ident(sorted)} ${direction?.toUpperCase() ?? 'ASC'}`);
-  return `SELECT TOP (101) ${fields.map(ident).join(', ')} FROM ${quoteName(table.name)} ORDER BY ${order.join(', ')}`;
+  return failure;
+}
+
+const unicode = value => /[^\x20-\x7e]/.test(value);
+const typed = ({value}) => `${unicode(value) ? 'nvarchar' : 'varchar'}(${Math.max(value.length,1)})`;
+
+// Compiles the statement on SQL Server without running it. Catches grouping and type errors before approval.
+export async function describeQuery(pool,compiled) {
+  const request = pool.request().input('tsql',sql.NVarChar(sql.MAX),compiled.statement)
+    .input('params',sql.NVarChar(sql.MAX),compiled.parameters.map(item => `@${item.name} ${typed(item)}`).join(', ') || null);
+  try {
+    const { recordset } = await request.execute('sys.sp_describe_first_result_set');
+    return recordset.filter(col => !col.is_hidden).map(col => ({ name:col.name,type:col.system_type_name }));
+  } catch (error) {
+    throw explained(error);
+  }
+}
+
+export async function runQuery(request,compiled) {
+  for (const { name,value } of compiled.parameters) {
+    request.input(name,(unicode(value) ? sql.NVarChar : sql.VarChar)(Math.max(value.length,1)),value);
+  }
+  const start = performance.now();
+  try {
+    const { recordset } = await request.query(compiled.statement);
+    return { columns:Object.keys(recordset.columns),rows:recordset.slice(0,rowLimit - 1),
+      truncated:recordset.length >= rowLimit,durationMs:Math.round(performance.now() - start) };
+  } catch (error) {
+    throw explained(error);
+  }
 }
 
 const analytics = [

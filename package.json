@@ -4,18 +4,25 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "scripts": {
-    "start": "node --env-file-if-exists=.env app/server.js",
+    "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env app/server.js",
     "db": "node --env-file-if-exists=.env scripts/database.js",
+    "ai": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/ai.js",
     "auth:hash": "node scripts/password.js",
-    "test": "node --test test/unit.test.js",
-    "test:integration": "node --env-file-if-exists=.env --test --test-concurrency=1 test/integration.test.js test/api.test.js",
-    "test:browser": "node --env-file-if-exists=.env --test test/browser.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test test/unit.test.js test/select.test.js test/ai.test.js",
+    "test:retrieval": "node --disable-warning=ExperimentalWarning --test test/retrieval.test.js",
+    "test:integration": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning --test --test-concurrency=1 test/integration.test.js test/api.test.js test/api-ai.test.js",
+    "eval:retrieval": "node --disable-warning=ExperimentalWarning scripts/evaluate-retrieval.js",
+    "eval:live": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/evaluate-live.js",
+    "test:browser": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env --test --test-concurrency=1 test/browser.test.js test/browser-ai.test.js"
   },
   "dependencies": {
-    "mssql": "12.8.4"
+    "@huggingface/tokenizers": "0.2.0",
+    "mssql": "12.8.4",
+    "onnxruntime-node": "1.31.1",
+    "sqlite-vec": "0.1.9"
   },
   "devDependencies": {
     "playwright-core": "1.66.0"

@@ -5,6 +5,7 @@ import { compileQuery, examples } from '../app/query.js';
 import { bind } from '../app/catalog.js';
 import { localAuth, passwordHash } from '../app/auth.js';
 import { databaseRole, roleLogin } from '../app/database.js';
+import { metadata } from './schema-fixture.js';
 
 test('batch splitter ignores quoted and commented GO, rejects directives', () => {
   const source = "SELECT 'alpha\nGO\nbeta';\n/* block\n/* nested */\nGO\n*/\nGO -- split\nSELECT [a]]b];";
@@ -32,20 +33,12 @@ test('runtime logins never share a case-insensitive name with a database role', 
   }
 });
 
-const metadata = {tables:[{
-  name:'oltp.Sales', key:['sale_id'], columns:[{name:'sale_id'},{name:'quantity'}],
-}]};
-
-test('SELECT workspace compiles only known columns and single allowlisted sources', () => {
-  assert.equal(compileQuery('select Sale_id, quantity from OLTP.sales order by quantity DESC',metadata),
-    'SELECT TOP (101) [sale_id], [quantity] FROM [oltp].[Sales] ORDER BY [quantity] DESC, [sale_id]');
-  assert.equal(compileQuery(examples.running.text,metadata),examples.running.text);
-  for (const unsupported of [
-    'SELECT missing FROM oltp.Sales', 'SELECT * FROM other.Sales', 'SELECT * FROM master.dbo.Sales',
-    'SELECT * INTO oltp.Sample FROM oltp.Sales', 'UPDATE oltp.Sales SET quantity=0',
-    'SELECT * FROM oltp.Sales; SELECT * FROM oltp.Sales', 'SELECT * FROM oltp.Sales\nGO',
-    'SELECT quantity,QUANTITY FROM oltp.Sales', 'SELECT GETDATE() FROM oltp.Sales',
-  ]) assert.throws(() => compileQuery(unsupported,metadata), {status:400});
+test('saved examples pass the same compiler as typed SQL',() => {
+  for (const { label,text } of Object.values(examples)) {
+    const compiled = compileQuery(text,metadata);
+    assert.match(compiled.statement,/TOP \(101\)/,label);
+    assert.deepEqual(compiled.notes,[],label);
+  }
 });
 
 test('SQL binding checks dates, full bigint range and string lengths', () => {
