@@ -1,0 +1,134 @@
+# Ask AI: natural-language questions to reviewed SQL
+
+SQL Workspace has three modes. **Saved examples** and **Manual SQL** need only SQL Server. **Ask AI** turns an operator's question into a SQL draft, shows what it is based on, and runs it only after the operator approves the exact text.
+
+```mermaid
+flowchart TB
+    subgraph Studio["Studio on loopback"]
+        UI["SQL Workspace"]
+        R["Retrieve<br/>local embedding, vector and keyword search"]
+        G["Generate<br/>prompt and structured output"]
+        V["Validate<br/>parse, resolve, rewrite"]
+        A["Approval<br/>session, exact text, one use"]
+        X["Execute<br/>row limit, timeout, cancel"]
+    end
+    I[("Schema index<br/>SQLite and sqlite-vec")]
+    P["Hosted model<br/>Groq by default"]
+    S[("SQL Server<br/>read-only login")]
+    UI -- question --> R
+    R <--> I
+    R -- schema context --> G
+    G <-- "question and schema only" --> P
+    G -- draft --> V
+    UI -- "manual or edited SQL" --> V
+    V <-- "catalog and compile check" --> S
+    V --> A
+    A -- "Approve and run" --> X
+    X <--> S
+    X -- rows --> UI
+```
+
+## Workflow
+
+1. **Retrieving.** The question is embedded on this machine and matched with the schema index. The Schema context panel lists the tables, columns, relationships, definitions and examples that were found and why.
+2. **Generating.** The model receives that context and returns SQL, an explanation, assumptions, or a clarifying question. If validation rejects the SQL, the model gets one chance to correct it with the validator's message.
+3. **Ready for review.** The page shows the editable SQL, the objects and joins found by the validator, the output types reported by SQL Server and the exact statement with its parameters. Nothing has run.
+4. **Running and Results.** Approve and run sends the exact reviewed text. Rows and duration come from SQL Server.
+
+A refinement sends the current SQL and the change request through the same steps. Typing in the editor withdraws approval at once and starts a new check. The outcomes are kept apart: a valid draft, a clarifying question, an unsupported request, invalid model output and a provider failure each have their own message. A question that resembles nothing in the index stops before the provider is called.
+
+## Schema index
+
+The index is one SQLite file in `.local/ai`, using Node's built-in SQLite, the [sqlite-vec](https://github.com/asg017/sqlite-vec) extension for cosine nearest-neighbor search and FTS5 for keyword search. It needs no server. With 96 entries a scan in memory would also work. The store was chosen because it persists the vectors with their provenance and keeps vector and keyword search in one file. SQL Server 2022 stays as it is.
+
+| Entry | Source |
+|---|---|
+| 28 tables and views | Names, columns, types and keys read from SQL Server. Descriptions and grain from [knowledge.js](../app/ai/knowledge.js) |
+| 45 relationships | 27 foreign keys from `sys.foreign_keys`, including the composite device-owner key, and 18 documented business keys |
+| 10 definitions | Net sales, units, discount, snapshot freshness, resolution time and similar terms |
+| 13 examples | The three saved examples and ten more. The integration suite runs all of them |
+
+The build stops if the notes name something SQL Server does not have, or if a table has no note. The index stores its format version, embedding model and commit, a schema fingerprint and a notes fingerprint. Every question compares these with the live catalog. After a mismatch Ask AI stops and offers a rebuild, which writes a new file and swaps it in.
+
+Embeddings come from [all-MiniLM-L6-v2](https://huggingface.co/Xenova/all-MiniLM-L6-v2) (Apache-2.0, 23 MB quantized, 384 dimensions) through ONNX Runtime in the Studio process. `npm run ai -- model` downloads the files from a pinned commit and checks their SHA-256. There is no hosted embedding call.
+
+Retrieval combines the rank in each search with matches on definitions, examples and relationships. Identifiers typed in the question come first. It then adds the counterpart of a table in the other layer when that is the one that joins, and the tables on the foreign-key path between chosen tables. Cosine values are the real search output. They order the context and say nothing about whether the SQL is right.
+
+## What is sent to the model provider
+
+| Sent | Not sent |
+|---|---|
+| The question and earlier questions in the same thread | Table rows and query results |
+| Names, types and keys of the retrieved objects | Credentials, connection details, session data |
+| Retrieved definitions and example SQL | Coach contact columns |
+| The current SQL when refining, including any literals in it | The rest of the schema |
+| Today's date | The embedding vectors |
+
+The questions themselves leave the machine, so keep to synthetic data. The default provider is Groq with `openai/gpt-oss-120b`. Set `TH_LLM_BASE_URL` and `TH_LLM_MODEL` to use another OpenAI-compatible endpoint that supports strict JSON schema output. HTTPS is required except on loopback. Only the Groq configuration has been tested. The key is read from a file with mode 0600, used in one header and never logged or returned. Check the account's plan, limits and [data controls](https://console.groq.com/docs/your-data) in the provider console, because a key alone does not show them.
+
+## Validation and execution
+
+[select.js](../app/select.js) parses a closed T-SQL SELECT grammar. It does not search for forbidden words. Anything outside the grammar has no way to be expressed. The parser resolves every table, column and alias against the allowlisted catalog and writes a **new statement** from the syntax tree. SQL Server receives that statement. The typed or generated text is never executed.
+
+- **Supported:** column lists, `*`, aliases, `DISTINCT`, `TOP (n)`, `INNER JOIN`, `LEFT JOIN`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, `CASE`, `IN` lists, `BETWEEN`, `LIKE`, `IS NULL`, arithmetic, up to four CTEs, `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`, ranking and window functions, `CAST`, `CONVERT` and a short list of date, number and text functions.
+- **Rejected:** every write, DDL and `EXEC`, `SELECT INTO`, second statements, comments, variables, subqueries, `UNION`, `CROSS JOIN`, `APPLY`, hints, `FOR JSON/XML`, system objects, other databases, `OPENROWSET` and related sources, user-defined functions, current-date functions and any function not listed.
+- **Joins** must use all columns of a catalog foreign key or a documented business key.
+- **Text and date literals** are bound as parameters.
+- **Limits:** 4,000 characters, 24 nesting levels, six joins, 100 rows shown, five seconds of query time, two queries at once and one generation at a time.
+
+SQL Server then compiles the statement with `sp_describe_first_result_set`, which reports type and grouping errors without running it. The review also warns when a join can repeat rows inside a total and when `AVG` would drop fractions.
+
+Execution uses the existing SQL reader, which has SELECT on the business schemas and no write or execute grants. The writer identity is never used for a query. Approval is a separate control for the operator's benefit. The server ties it to the signed-in session, the exact text and the compiled statement, replaces it at every new check, expires it after ten minutes and accepts it once. The run endpoint then validates everything again. Security does not rest on the approval: validation and the reader's grants apply to every query, including direct API calls. All `/api/ai` routes require the operator role.
+
+## Set up and check
+
+```bash
+npm ci --ignore-scripts
+npm run ai -- model      # download and verify the embedding model
+npm run ai -- index      # build or rebuild the index from the live schema
+npm run ai -- status     # compare the index with SQL Server
+npm run ai -- check      # confirm the key and model. Sends no question
+npm run ai -- search "Who are our biggest spenders?"   # retrieval only
+```
+
+Set `TH_LLM_KEY_FILE` in `.env` to a mode 0600 file that contains `GROQ_API_KEY=` or `TH_LLM_KEY=`. Without it, Ask AI explains what is missing and the other modes work as usual.
+
+## Measured behavior
+
+Measured on 25 December 2026 on the development laptop with the synthetic fixture. Tests with a scripted model and runs against the hosted model are listed separately because they show different things.
+
+**Retrieval, real embedding model.** 30 labelled questions, scored by the share of needed tables found:
+
+| Method | Needed tables found |
+|---|---|
+| Keyword only | 70.0% |
+| Vector only | 93.3% |
+| Both, combined | 96.7% |
+| Final context, with joins and counterparts | 98.3% |
+
+The context averages 7.1 of 28 objects. Retrieval took 9 ms at the median and 25 ms at most. Four unrelated questions were all declined. The one incomplete case is "What did customer U002 buy?", which does not bring in a product table. The questions and the similarity floor were developed together, so these figures describe this set and are not a held-out score.
+
+**Generation, live `openai/gpt-oss-120b` on Groq.** 22 cases compare returned rows with fixed expected values, and cover refinement, an ambiguous question, missing data, a delete request and a prompt injection.
+
+| Run | Result |
+|---|---|
+| Last full run | 21 of 22 passed. Median generation 0.8 s, slowest 1.4 s, 35,023 tokens |
+| The failed case, after a fix | Passed when run again alone |
+
+The failed case returned the right step counts with the warehouse's internal customer key in place of the customer ID. Retrieval had not supplied the customer dimension. It now does, and a comparison of the retrieved objects showed no change for the other 21 cases. The full set has not been repeated since that fix. The earlier full runs also scored 21 of 22, and their failures led to retrieval and prompt changes, so this set was used for tuning as well.
+
+**Whole workflow, live model in Chrome.** Question, review, run, refinement, direct edit, second run and a refused delete request all worked against SQL Server at 1920x1080 and 1366x768. The first draft was ready 1.7 s after the click, including loading the embedding model.
+
+**Automated tests, scripted model.** `npm test`, `npm run test:retrieval`, `npm run test:integration` and `npm run test:browser` never call a hosted model. They use the real parser and SQL Server, and all except the unit and API tests use the real embedding model. CI runs all four. The live set is `npm run eval:live`. It uses about 21 provider requests and takes several minutes because of the token limit.
+
+**Resources.** The embedding model takes 23 MB and the index 6.4 MB. Loading the model and answering questions added about 100 MB to the Studio process. No GPU is needed.
+
+## Known limits
+
+- The questions and data sets are small and synthetic. The results show that this workflow works here. They are not a general measure of text-to-SQL accuracy.
+- Valid SQL can still answer a different question than the one intended. The review step exists for that reason.
+- Model output can vary between runs, and the provider can change or retire a model.
+- Groq's published free limits at the time of writing are 100 requests a day and 8,000 tokens a minute for this model, shared across the organization. A question uses about 1,700 tokens. Five questions within a minute can reach the limit, which Studio reports with the wait time.
+- The grammar leaves out subqueries and set operations. A CTE with a join covers many of the same questions.
+- Drafts and approvals live in memory and end with the session. No query history is stored.
+- The onnxruntime-node package holds binaries for every platform and takes about 294 MB on disk, of which 46 MB is used on Linux x64.

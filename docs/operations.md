@@ -1,6 +1,6 @@
 # Local setup and walkthrough
 
-TechHealth needs Node.js 22+, a SQL Server 2022+ instance and an initial database creator with login management rights. Installation targets SQL Server compatibility level 160. Example ports are TCP 11433 for SQL Server and 18742 for Studio. Use an approved, isolated instance with encryption and sufficient storage. Reserve at least 6 GB free and 2 GB available memory before installing SQL Server on Linux, with additional disk room for the container and demo data. Developer edition is licensed for development and testing. [Microsoft prerequisites](https://learn.microsoft.com/en-us/sql/linux/install-upgrade/setup?view=sql-server-ver16), [Developer edition terms](https://learn.microsoft.com/en-us/sql/linux/sql-server-linux-editions-and-components-2022?view=sql-server-ver16).
+TechHealth needs Node.js 22.13+, a SQL Server 2022+ instance and an initial database creator with login management rights. Installation targets SQL Server compatibility level 160. Example ports are TCP 11433 for SQL Server and 18742 for Studio. Use an approved, isolated instance with encryption and sufficient storage. Reserve at least 6 GB free and 2 GB available memory before installing SQL Server on Linux, with additional disk room for the container and demo data. Developer edition is licensed for development and testing. [Microsoft prerequisites](https://learn.microsoft.com/en-us/sql/linux/install-upgrade/setup?view=sql-server-ver16), [Developer edition terms](https://learn.microsoft.com/en-us/sql/linux/sql-server-linux-editions-and-components-2022?view=sql-server-ver16).
 
 ## Start from the checkout
 
@@ -36,9 +36,11 @@ npm run db -- setup
 npm run db -- seed
 npm run db -- etl
 npm run db -- verify
+npm run ai -- model
+npm run ai -- index
 ```
 
-If the server is still starting, repeat `probe` before running `setup`. Setup verifies the target name and rejects an existing database or runtime login. Seed runs once on an empty installation. If the first setup fails after database creation, preserve the database for diagnosis and choose a new dedicated demo name for a fresh attempt. The runner recognizes `GO` on its own line outside SQL literals and comments and stops at a failed batch. It accepts the source under `sql/` and uses its explicit order from [the database runner](../scripts/database.js). Use `sqlcmd -b` for queries and `GO` scripts outside that runner.
+The `ai` commands download the pinned embedding model (23 MB) and index the schema for [Ask AI](ask-ai.md). Skip them if you only need the database, saved examples and manual SQL. If the server is still starting, repeat `probe` before running `setup`. Setup verifies the target name and rejects an existing database or runtime login. Seed runs once on an empty installation. If the first setup fails after database creation, preserve the database for diagnosis and choose a new dedicated demo name for a fresh attempt. The runner recognizes `GO` on its own line outside SQL literals and comments and stops at a failed batch. It accepts the source under `sql/` and uses its explicit order from [the database runner](../scripts/database.js). Use `sqlcmd -b` for queries and `GO` scripts outside that runner.
 
 Set a separate operator password of at least 14 bytes. Optionally generate a viewer hash the same way and put it in `TH_VIEWER_HASH`. Keep bootstrap credentials out of the runtime environment and keep the real `.env` file mode 0600. The following block creates the file once.
 
@@ -62,6 +64,8 @@ unset TH_ADMIN_PASSWORD TH_ADMIN_USER
 npm start
 ```
 
+To use Ask AI, add `TH_LLM_KEY_FILE=/absolute/path` to `.env`, pointing at a mode 0600 file that contains the provider key, and run `npm run ai -- check`.
+
 Open http://127.0.0.1:18742 and sign in as `operator` using the password entered above. With a configured viewer hash, the username is `viewer`. The browser receives an expiring HttpOnly SameSite cookie. HTTP is limited to loopback. Studio binds to that address, validates Host and mutation Origin, and uses separate SQL identities. Keep it on loopback.
 
 ## VS Code and SQL Server
@@ -79,14 +83,15 @@ unset SQLCMDPASSWORD
 
 Under the writer profile, run the [reversible location insert and ETL example](../sql/analytics/03-operator-practice.sql) against the demo. The writer can select operational primary-key columns where needed for writes. Use the reader for broader inspection. Keep the bootstrap login out of both practice profiles. The VS Code click-through is an owner action. [Microsoft sqlcmd flags](https://learn.microsoft.com/en-us/sql/tools/sqlcmd/sqlcmd-utility).
 
-## Three-to-five-minute demo
+## Demo
 
 1. Sign in as operator. The initial snapshot has three customers, three products, six sale rows and 284.74 in net demo currency.
 2. Open **Schema Explorer** and inspect `oltp.Service_Tickets` for the composite device-owner FK. Switch to `dw` and inspect `dw.FactSales` for product, customer, date and optional customer location.
 3. Open **Tables**, select `oltp.GeoLocation` and create `Demo Ridge` with country `Exampleland`. Edit the city to `Demo Harbor`, reload to confirm persistence, then delete the row using the confirmation.
-4. In **SQL Workspace**, run **Sales with product names**. The rows include `S001` and `S006`. Run the first exercise in VS Code to compare the same columns and rows.
-5. In **Tables**, append to `oltp.Sales`: `sale_id=S-DEMO`, `user_id=U001`, `sale_date=2025-04-01`, `product_id=P-STRAP`, `unit_price=20.00`, `quantity=2`, payment `PayPal`, channel `Online`, region `North`, representative `R001`. Leave discount and plan blank. Filter Analytics to April 2025 and observe an empty snapshot. Refresh in **ETL**. Analytics now has one April row worth 40.00 and overall net sales of 324.74. Refresh again and check that both values persist.
-6. Inspect the load history and sign out. A fresh demo database gives the original 284.74 baseline. `S-DEMO` is a one-time insert per seeded database.
+4. In **SQL Workspace**, run **Sales with product names**. The rows include `S001` and `S006`. Choose **Manual SQL**, run the statement shown, then try `DELETE FROM oltp.Sales` and read the rejection. Run the first exercise in VS Code to compare the same columns and rows.
+5. Choose **Ask AI** and ask `Which customers generated the highest net sales?` Open **Schema context** and the exact statement, then **Approve and run**. U001 has 144.74, U002 has 95.00 and U003 has 45.00. Refine with `Only show the top two customers.`, review again and run.
+6. In **Tables**, append to `oltp.Sales`: `sale_id=S-DEMO`, `user_id=U001`, `sale_date=2025-04-01`, `product_id=P-STRAP`, `unit_price=20.00`, `quantity=2`, payment `PayPal`, channel `Online`, region `North`, representative `R001`. Leave discount and plan blank. Filter Analytics to April 2025 and observe an empty snapshot. Refresh in **ETL**. Analytics now has one April row worth 40.00 and overall net sales of 324.74. Refresh again and check that both values persist.
+7. Inspect the load history and sign out. A fresh demo database gives the original 284.74 baseline. `S-DEMO` is a one-time insert per seeded database.
 
 ## Stop, rebuild and troubleshoot
 
@@ -98,4 +103,5 @@ To opt in to a fresh demo baseline, stop Studio, use a new name such as `TechHea
 - **Setup or seed refuses the target.** Verify the database name, available storage and prior installation. Use a new TechHealth demo name for a fresh install. A setup error reports the source file and batch number.
 - **Sign-in works but data fails.** Check runtime SQL passwords, database name and port. Studio returns a bounded error without connection details. The read and write logins are derived from the target name.
 - **Refresh fails.** Check the recorded SQL error number in ETL history. Use direct SQL against the isolated demo to diagnose it. A successful retry publishes a complete new snapshot. If a connection is cancelled mid-load, the next refresh marks its previously unfinished row as failed.
+- **Ask AI is unavailable.** `npm run ai -- status` reports a missing or outdated index and `npm run ai -- check` tests the provider key. A rate limit message includes the wait time. Saved examples and manual SQL do not depend on either.
 - **Browser missing.** Browser tests use installed Google Chrome. Set `TH_CHROME` to the executable path when needed. SQL verification can run without Chrome.
