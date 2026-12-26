@@ -64,6 +64,8 @@ Retrieval combines the rank in each search with matches on definitions, examples
 | The current SQL when refining, including any literals in it | The rest of the schema |
 | Today's date | The embedding vectors |
 
+The contact columns are left out of every Ask AI step, so a query that names them is refused there. Manual SQL can still read them.
+
 The questions themselves leave the machine, so keep to synthetic data. The default provider is Groq with `openai/gpt-oss-120b`. Set `TH_LLM_BASE_URL` and `TH_LLM_MODEL` to use another OpenAI-compatible endpoint that supports strict JSON schema output. HTTPS is required except on loopback. Only the Groq configuration has been tested. The key is read from a file with mode 0600, used in one header and never logged or returned. Check the account's plan, limits and [data controls](https://console.groq.com/docs/your-data) in the provider console, because a key alone does not show them.
 
 ## Validation and execution
@@ -78,12 +80,11 @@ The questions themselves leave the machine, so keep to synthetic data. The defau
 
 SQL Server then compiles the statement with `sp_describe_first_result_set`, which reports type and grouping errors without running it. The review also warns when a join can repeat rows inside a total and when `AVG` would drop fractions.
 
-Execution uses the existing SQL reader, which has SELECT on the business schemas and no write or execute grants. The writer identity is never used for a query. Approval is a separate control for the operator's benefit. The server ties it to the signed-in session, the exact text and the compiled statement, replaces it at every new check, expires it after ten minutes and accepts it once. The run endpoint then validates everything again. Security does not rest on the approval: validation and the reader's grants apply to every query, including direct API calls. All `/api/ai` routes require the operator role.
+Execution uses the existing SQL reader, which has SELECT on the business schemas and no write or execute grants. The writer identity is never used for a query. Approval makes sure the operator has seen what will run. The server ties it to the signed-in session, the exact text and the compiled statement, replaces it at every new check, expires it after ten minutes and accepts it once. The run endpoint then validates everything again. Security does not rest on the approval: validation and the reader's grants apply to every query, including direct API calls. All `/api/ai` routes require the operator role.
 
 ## Set up and check
 
 ```bash
-npm ci --ignore-scripts
 npm run ai -- model      # download and verify the embedding model
 npm run ai -- index      # build or rebuild the index from the live schema
 npm run ai -- status     # compare the index with SQL Server
@@ -95,33 +96,43 @@ Set `TH_LLM_KEY_FILE` in `.env` to a mode 0600 file that contains `GROQ_API_KEY=
 
 ## Measured behavior
 
-Measured on 25 December 2026 on the development laptop with the synthetic fixture. Tests with a scripted model and runs against the hosted model are listed separately because they show different things.
+Measured on 26 December 2026 on the development laptop with the synthetic fixture. Finding the right tables and writing the right SQL are separate questions, so they have separate results.
 
-**Retrieval, real embedding model.** 30 labelled questions, scored by the share of needed tables found:
+### Retrieval
 
-| Method | Needed tables found |
-|---|---|
-| Keyword only | 70.0% |
-| Vector only | 93.3% |
-| Both, combined | 96.7% |
-| Final context, with joins and counterparts | 98.3% |
+Each question lists the tables it needs. The score is the share of those tables found, averaged over the questions. A need such as "sales" accepts either the operational or the warehouse table. The first three rows look at the top five objects. The last row looks at the context actually sent, which has 7 objects on average out of 28.
 
-The context averages 7.1 of 28 objects. Retrieval took 9 ms at the median and 25 ms at most. Four unrelated questions were all declined. The one incomplete case is "What did customer U002 buy?", which does not bring in a product table. The questions and the similarity floor were developed together, so these figures describe this set and are not a held-out score.
+| Method | 30 development questions | 20 held-out questions |
+|---|---|---|
+| Keyword only | 70.0% | 93.3% |
+| Vector only | 93.3% | 86.7% |
+| Both, combined | 96.7% | 86.7% |
+| Context sent, with joins and counterparts | 98.3% | 89.2% |
+| Unrelated questions declined | 4 of 4 | 2 of 4 |
 
-**Generation, live `openai/gpt-oss-120b` on Groq.** 22 cases compare returned rows with fixed expected values, and cover refinement, an ambiguous question, missing data, a delete request and a prompt injection.
+The development questions were used while building retrieval, and the similarity floor was placed between them and the unrelated questions. The held-out questions were written afterwards, measured once and left as they are. They are the fairer estimate. On them keyword search alone did better than the combined ranking, so the advantage of combining shown by the development set does not hold in general.
 
-| Run | Result |
-|---|---|
-| Last full run | 21 of 22 passed. Median generation 0.8 s, slowest 1.4 s, 35,023 tokens |
-| The failed case, after a fix | Passed when run again alone |
+What went wrong on the held-out set:
 
-The failed case returned the right step counts with the warehouse's internal customer key in place of the customer ID. Retrieval had not supplied the customer dimension. It now does, and a comparison of the retrieved objects showed no change for the other 21 cases. The full set has not been repeated since that fix. The earlier full runs also scored 21 of 22, and their failures led to retrieval and prompt changes, so this set was used for tuning as well.
+- "Who bought the Juniper Strap?" was declined. Product names are row values and are not indexed.
+- "Which subscription plan generates the most income?" and "How old are the customers who buy subscriptions?" found customers but no sales table. The word subscription also names a customer attribute, and income is also a customer column.
+- "What is the capital of Australia?" and "Summarise the latest election results" passed the similarity floor. The floor saves provider calls. It is not a safety control, and the model can still decline.
 
-**Whole workflow, live model in Chrome.** Question, review, run, refinement, direct edit, second run and a refused delete request all worked against SQL Server at 1920x1080 and 1366x768. The first draft was ready 1.7 s after the click, including loading the embedding model.
+Retrieval took 11 ms at the median and 50 ms at most. Run `npm run eval:retrieval` to repeat it. No hosted service is involved.
 
-**Automated tests, scripted model.** `npm test`, `npm run test:retrieval`, `npm run test:integration` and `npm run test:browser` never call a hosted model. They use the real parser and SQL Server, and all except the unit and API tests use the real embedding model. CI runs all four. The live set is `npm run eval:live`. It uses about 21 provider requests and takes several minutes because of the token limit.
+### SQL generation
 
-**Resources.** The embedding model takes 23 MB and the index 6.4 MB. Loading the model and answering questions added about 100 MB to the Studio process. No GPU is needed.
+`npm run eval:live` sends 22 questions to the configured model and runs the resulting SQL. A case passes when the returned rows match values worked out by hand from the fixture, or when the model declines or asks for clarification where it should. The cases include one refinement, an ambiguous question, missing data, a delete request and a prompt injection.
+
+On commit `38e4198`, `openai/gpt-oss-120b` on Groq passed 22 of 22 with 21 requests and 34,993 tokens. Median generation time was 0.7 s and the slowest was 0.9 s. Earlier full runs passed 21 of 22, and their failures led to changes in retrieval and the prompt. These cases are therefore a regression check and not an unseen test. The model can answer differently on another day.
+
+### Automated tests
+
+`npm test`, `npm run test:retrieval`, `npm run test:integration` and `npm run test:browser` never call a hosted model. Where a draft is needed they use a scripted reply, and check that Studio handles it correctly. CI runs all four. [Verification](verification.md) lists what they cover.
+
+### Resources
+
+The embedding model takes 23 MB and the index 6.4 MB. Loading the model and answering questions added about 100 MB to the Studio process. No GPU is needed.
 
 ## Known limits
 

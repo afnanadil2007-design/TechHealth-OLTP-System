@@ -1,5 +1,4 @@
-import { randomBytes } from 'node:crypto';
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { once } from 'node:events';
 import { passwordHash } from '../app/auth.js';
 import { studio } from '../app/server.js';

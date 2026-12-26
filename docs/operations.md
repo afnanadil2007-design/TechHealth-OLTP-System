@@ -1,72 +1,38 @@
-# Local setup and walkthrough
+# Operations
 
-TechHealth needs Node.js 22.13+, a SQL Server 2022+ instance and an initial database creator with login management rights. Installation targets SQL Server compatibility level 160. Example ports are TCP 11433 for SQL Server and 18742 for Studio. Use an approved, isolated instance with encryption and sufficient storage. Reserve at least 6 GB free and 2 GB available memory before installing SQL Server on Linux, with additional disk room for the container and demo data. Developer edition is licensed for development and testing. [Microsoft prerequisites](https://learn.microsoft.com/en-us/sql/linux/install-upgrade/setup?view=sql-server-ver16), [Developer edition terms](https://learn.microsoft.com/en-us/sql/linux/sql-server-linux-editions-and-components-2022?view=sql-server-ver16).
+Installation is described in the [README](../README.md#install-and-run). This guide explains what those commands do and covers daily use, SQL clients, the demo and troubleshooting.
 
-## Start from the checkout
+## What installation does
 
-Run the following in Bash at the repository root. The Docker step is for the local isolated demo. With an existing approved instance, skip Docker and provide its host, port and bootstrap login. Leave certificate verification enabled for a remote server with a trusted certificate.
+- **Requirements.** Node.js 22.13 or later and SQL Server 2022 or later. SQL Server on Linux needs 2 GB of memory. Keep 6 GB of disk free for the image and data. [Microsoft prerequisites](https://learn.microsoft.com/en-us/sql/linux/install-upgrade/setup?view=sql-server-ver16).
+- **Container.** It listens on 127.0.0.1:11433 only, and a named volume keeps the data. Anyone who can administer Docker can read the container's environment, including the administrator password.
+- **`db -- setup`** creates the database at compatibility level 160 with snapshot isolation, then the objects, two database roles and two logins named after the database: `TechHealth_read` and `TechHealth_write`. `TH_SETUP_TARGET` must repeat the database name. Setup refuses an existing database or login.
+- **`db -- seed`** adds the sample rows once, to an empty installation.
+- **`db -- etl`** loads the warehouse. **`db -- verify`** runs the SQL exercises and the snapshot assertions on the freshly seeded data.
+- **`.env`** holds the runtime logins and password hashes. Keep it at mode 0600. The administrator password does not belong in it.
+
+If setup fails after creating the database, keep that database for diagnosis and install again under a new name.
+
+**Existing SQL Server.** Skip Docker, set `TH_SQL_HOST`, `TH_SQL_PORT` and an administrator login that can create databases and logins. For a server with a trusted certificate leave `TH_SQL_TRUST_LOCAL` unset, so that the certificate is verified.
+
+**Viewer account.** To add a read-only `viewer` sign-in, hash a second password and add it to `.env` as `TH_VIEWER_HASH`:
 
 ```bash
-node --version
-npm ci --ignore-scripts
-umask 077
-
-read -rsp 'Dedicated SQL Server bootstrap password: ' TH_ADMIN_PASSWORD
-printf '\n'
-export TH_ADMIN_PASSWORD TH_ADMIN_USER=sa
-export MSSQL_SA_PASSWORD="$TH_ADMIN_PASSWORD"
-source scripts/sql-server.env
-docker run --detach --name techhealth-sql \
-  --env ACCEPT_EULA=Y --env MSSQL_PID=Developer --env MSSQL_SA_PASSWORD \
-  --publish 127.0.0.1:11433:1433 --volume techhealth-sql-data:/var/opt/mssql \
-  "$TECHHEALTH_SQL_IMAGE"
-unset MSSQL_SA_PASSWORD
-
-export TH_DB=TechHealth TH_SQL_HOST=127.0.0.1 TH_SQL_PORT=11433 TH_SQL_TRUST_LOCAL=1
-export TH_SETUP_TARGET="$TH_DB" TH_UI_PORT=18742
-export TH_READ_PASSWORD="Th8!$(openssl rand -hex 24)"
-export TH_WRITE_PASSWORD="Th8!$(openssl rand -hex 24)"
+read -rsp 'Viewer password (14 characters or more): ' studio_password; echo
+printf 'TH_VIEWER_HASH=%s\n' "$(printf '%s' "$studio_password" | npm run -s auth:hash)" >> .env
+unset studio_password
 ```
 
-Choose a strong bootstrap password that meets SQL Server complexity requirements. The named volume persists the database and logins. Docker administrators can inspect the container environment. Leave an existing `techhealth-sql` container intact and use `docker start techhealth-sql` for later sessions.
+## Daily use
 
 ```bash
-npm run db -- probe
-npm run db -- setup
-npm run db -- seed
-npm run db -- etl
-npm run db -- verify
-npm run ai -- model
-npm run ai -- index
-```
-
-The `ai` commands download the pinned embedding model (23 MB) and index the schema for [Ask AI](ask-ai.md). Skip them if you only need the database, saved examples and manual SQL. If the server is still starting, repeat `probe` before running `setup`. Setup verifies the target name and rejects an existing database or runtime login. Seed runs once on an empty installation. If the first setup fails after database creation, preserve the database for diagnosis and choose a new dedicated demo name for a fresh attempt. The runner recognizes `GO` on its own line outside SQL literals and comments and stops at a failed batch. It accepts the source under `sql/` and uses its explicit order from [the database runner](../scripts/database.js). Use `sqlcmd -b` for queries and `GO` scripts outside that runner.
-
-Set a separate operator password of at least 14 bytes. Optionally generate a viewer hash the same way and put it in `TH_VIEWER_HASH`. Keep bootstrap credentials out of the runtime environment and keep the real `.env` file mode 0600. The following block creates the file once.
-
-```bash
-read -rsp 'Studio operator password (14+ bytes): ' th_operator_input
-printf '\n'
-TH_OPERATOR_HASH=$(printf '%s' "$th_operator_input" | node scripts/password.js)
-unset th_operator_input
-
-(
-  umask 077
-  set -o noclobber
-  {
-    printf 'TH_DB=%s\nTH_SQL_HOST=%s\nTH_SQL_PORT=%s\nTH_SQL_TRUST_LOCAL=%s\nTH_UI_PORT=%s\n' \
-      "$TH_DB" "$TH_SQL_HOST" "$TH_SQL_PORT" "$TH_SQL_TRUST_LOCAL" "$TH_UI_PORT"
-    printf 'TH_READ_PASSWORD=%s\nTH_WRITE_PASSWORD=%s\nTH_OPERATOR_HASH=%s\n' \
-      "$TH_READ_PASSWORD" "$TH_WRITE_PASSWORD" "$TH_OPERATOR_HASH"
-  } > .env
-)
-unset TH_ADMIN_PASSWORD TH_ADMIN_USER
+docker start techhealth-sql
 npm start
 ```
 
-To use Ask AI, add `TH_LLM_KEY_FILE=/absolute/path` to `.env`, pointing at a mode 0600 file that contains the provider key, and run `npm run ai -- check`.
+Stop Studio with **Ctrl+C** and SQL Server with `docker stop techhealth-sql`. The data stays in the volume. Restarting Studio signs everyone out. Studio binds to 127.0.0.1 and has no HTTPS, so keep it on this machine.
 
-Open http://127.0.0.1:18742 and sign in as `operator` using the password entered above. With a configured viewer hash, the username is `viewer`. The browser receives an expiring HttpOnly SameSite cookie. HTTP is limited to loopback. Studio binds to that address, validates Host and mutation Origin, and uses separate SQL identities. Keep it on loopback.
+After a change to the database schema, run `npm run ai -- index`. Ask AI refuses to use an index that no longer matches.
 
 ## VS Code and SQL Server
 
@@ -75,17 +41,17 @@ Install Microsoft's **SQL Server (mssql)** extension. Run **MS SQL: Connect** an
 Run [analytics exercises](../sql/analytics/02-exercises.sql) with the reader. For a shell connection to the same Docker server with ODBC sqlcmd 18:
 
 ```bash
-export SQLCMDPASSWORD="$TH_READ_PASSWORD"
+export SQLCMDPASSWORD="$(sed -n 's/^TH_READ_PASSWORD=//p' .env)"
 docker exec --interactive --env SQLCMDPASSWORD techhealth-sql /opt/mssql-tools18/bin/sqlcmd \
-  -S 127.0.0.1 -C -b -U "${TH_DB}_read" -d "$TH_DB" -i /dev/stdin < sql/analytics/02-exercises.sql
+  -S 127.0.0.1 -C -b -U TechHealth_read -d TechHealth -i /dev/stdin < sql/analytics/02-exercises.sql
 unset SQLCMDPASSWORD
 ```
 
-Under the writer profile, run the [reversible location insert and ETL example](../sql/analytics/03-operator-practice.sql) against the demo. The writer can select operational primary-key columns where needed for writes. Use the reader for broader inspection. Keep the bootstrap login out of both practice profiles. The VS Code click-through is an owner action. [Microsoft sqlcmd flags](https://learn.microsoft.com/en-us/sql/tools/sqlcmd/sqlcmd-utility).
+Under the writer profile, run the [reversible location insert and ETL example](../sql/analytics/03-operator-practice.sql) against the demo. The writer can select operational primary-key columns where needed for writes. Use the reader for broader inspection. Keep the bootstrap login out of both practice profiles. [Microsoft sqlcmd flags](https://learn.microsoft.com/en-us/sql/tools/sqlcmd/sqlcmd-utility).
 
 ## Demo
 
-1. Sign in as operator. The initial snapshot has three customers, three products, six sale rows and 284.74 in net demo currency.
+1. Sign in as `operator`. The initial snapshot has three customers, three products, six sale rows and 284.74 in net demo currency.
 2. Open **Schema Explorer** and inspect `oltp.Service_Tickets` for the composite device-owner FK. Switch to `dw` and inspect `dw.FactSales` for product, customer, date and optional customer location.
 3. Open **Tables**, select `oltp.GeoLocation` and create `Demo Ridge` with country `Exampleland`. Edit the city to `Demo Harbor`, reload to confirm persistence, then delete the row using the confirmation.
 4. In **SQL Workspace**, run **Sales with product names**. The rows include `S001` and `S006`. Choose **Manual SQL**, run the statement shown, then try `DELETE FROM oltp.Sales` and read the rejection. Run the first exercise in VS Code to compare the same columns and rows.
@@ -93,15 +59,25 @@ Under the writer profile, run the [reversible location insert and ETL example](.
 6. In **Tables**, append to `oltp.Sales`: `sale_id=S-DEMO`, `user_id=U001`, `sale_date=2025-04-01`, `product_id=P-STRAP`, `unit_price=20.00`, `quantity=2`, payment `PayPal`, channel `Online`, region `North`, representative `R001`. Leave discount and plan blank. Filter Analytics to April 2025 and observe an empty snapshot. Refresh in **ETL**. Analytics now has one April row worth 40.00 and overall net sales of 324.74. Refresh again and check that both values persist.
 7. Inspect the load history and sign out. A fresh demo database gives the original 284.74 baseline. `S-DEMO` is a one-time insert per seeded database.
 
-## Stop, rebuild and troubleshoot
+## Start again with fresh data
 
-Stop Studio with **Ctrl+C**. Stop the dedicated SQL Server with `docker stop techhealth-sql`. Resume with `docker start techhealth-sql`, then `npm start`. The volume retains data. A restarted Studio requires sign-in again.
+Stop Studio and choose a new name such as `TechHealth_Demo_2`. Change `TH_DB` in `.env`, then run:
 
-To opt in to a fresh demo baseline, stop Studio, use a new name such as `TechHealth_Demo_2` for both `TH_DB` and `TH_SETUP_TARGET`, temporarily supply the bootstrap credentials, and run setup, seed and ETL for that name. Update `TH_DB` in `.env`, remove the bootstrap environment variables and restart. The older demo remains available for review. `TechHealth_Test_*` names are reserved for test runs.
+```bash
+read -rsp 'SQL Server administrator password: ' TH_ADMIN_PASSWORD; echo
+export TH_ADMIN_PASSWORD TH_ADMIN_USER=sa TH_SETUP_TARGET=TechHealth_Demo_2
+npm run db -- setup && npm run db -- seed && npm run db -- etl
+unset TH_ADMIN_PASSWORD TH_ADMIN_USER TH_SETUP_TARGET
+npm start
+```
+
+The previous database is left alone. The integration and browser tests change data and refuse any database whose name does not start with `TechHealth_Test_`.
+
+## Troubleshooting
 
 - **Probe fails.** Check `docker ps --filter name=^/techhealth-sql$`, its local port mapping and the TLS settings. Use the dedicated instance's existing bootstrap password on restarts.
 - **Setup or seed refuses the target.** Verify the database name, available storage and prior installation. Use a new TechHealth demo name for a fresh install. A setup error reports the source file and batch number.
-- **Sign-in works but data fails.** Check runtime SQL passwords, database name and port. Studio returns a bounded error without connection details. The read and write logins are derived from the target name.
-- **Refresh fails.** Check the recorded SQL error number in ETL history. Use direct SQL against the isolated demo to diagnose it. A successful retry publishes a complete new snapshot. If a connection is cancelled mid-load, the next refresh marks its previously unfinished row as failed.
+- **Sign-in works but data fails.** Check runtime SQL passwords, database name and port. The login names are derived from the database name.
+- **Refresh fails.** Check the recorded SQL error number in ETL history. A successful retry publishes a complete new snapshot. If a connection is cancelled mid-load, the next refresh marks its previously unfinished row as failed.
 - **Ask AI is unavailable.** `npm run ai -- status` reports a missing or outdated index and `npm run ai -- check` tests the provider key. A rate limit message includes the wait time. Saved examples and manual SQL do not depend on either.
 - **Browser missing.** Browser tests use installed Google Chrome. Set `TH_CHROME` to the executable path when needed. SQL verification can run without Chrome.
