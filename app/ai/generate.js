@@ -5,13 +5,13 @@ import { columnType } from './index.js';
 
 const timeout = 30000;
 
-export class ProviderError extends Problem {
+class ProviderError extends Problem {
   constructor(status,message,retryAfter) {
     super(status,message);
     this.retryAfter = retryAfter;
   }
 }
-export class InvalidOutput extends Error {}
+class InvalidOutput extends Error {}
 
 export function providerSettings(env = process.env) {
   const base = env.TH_LLM_BASE_URL || 'https://api.groq.com/openai/v1';
@@ -84,7 +84,7 @@ export function prompt({question,turns = [],sql,context,today}) {
   return [{ role:'system',content:rules },{ role:'user',content:lines.join('\n') }];
 }
 
-export function parseOutput(content) {
+function parseOutput(content) {
   let data;
   try { data = JSON.parse(content); } catch { throw new InvalidOutput('The model did not return valid JSON.'); }
   const strings = value => Array.isArray(value) && value.length <= 20 && value.every(item => typeof item === 'string' && item.length <= 600);

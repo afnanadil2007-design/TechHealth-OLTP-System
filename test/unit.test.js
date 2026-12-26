@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { batches } from '../scripts/batches.js';
-import { compileQuery, examples } from '../app/query.js';
+import { examples } from '../app/query.js';
+import { compileSelect } from '../app/select.js';
 import { bind } from '../app/catalog.js';
 import { localAuth, passwordHash } from '../app/auth.js';
 import { databaseRole, roleLogin } from '../app/database.js';
@@ -35,7 +36,7 @@ test('runtime logins never share a case-insensitive name with a database role', 
 
 test('saved examples pass the same compiler as typed SQL',() => {
   for (const { label,text } of Object.values(examples)) {
-    const compiled = compileQuery(text,metadata);
+    const compiled = compileSelect(text,metadata);
     assert.match(compiled.statement,/TOP \(101\)/,label);
     assert.deepEqual(compiled.notes,[],label);
   }

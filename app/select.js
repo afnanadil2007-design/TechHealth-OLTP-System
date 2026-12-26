@@ -4,7 +4,7 @@ import { ident } from './database.js';
 // A closed T-SQL SELECT grammar. Text is parsed, every name is resolved against the allowlisted catalog and a
 // new statement is written from the syntax tree. The author's text itself is never sent to SQL Server.
 export const rowLimit = 101; // One more than the rows shown, so truncation is detectable.
-export const maxText = 4000;
+const maxText = 4000;
 const maxDepth = 24;
 
 const reserved = new Set(`ADD ALL ALTER AND ANY AS ASC AUTHORIZATION BACKUP BEGIN BETWEEN BREAK BROWSE BULK BY CASCADE CASE

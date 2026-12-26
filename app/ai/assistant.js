@@ -32,9 +32,12 @@ export function assistant({ provider = chatProvider(),embedder = localEmbedder()
     throw new Problem(409,`The schema index is out of date. ${reasons.join(' ')} Rebuild it before asking.`);
   }
 
+  // Every Ask AI step compiles against the same catalog view, without the withheld contact columns.
+  const compile = async (pool,text) => compileSelect(text,visible(await catalog(pool)));
+
   // Parses, resolves and rewrites the SQL, then has SQL Server compile it without running it.
-  async function inspect(pool,metadata,text) {
-    const compiled = compileSelect(text,metadata);
+  async function inspect(pool,text) {
+    const compiled = await compile(pool,text);
     const columns = await describeQuery(pool,compiled);
     return { compiled,columns };
   }
@@ -82,7 +85,7 @@ export function assistant({ provider = chatProvider(),embedder = localEmbedder()
       const metadata = await catalog(pool);
       const turns = follow ? (state.turns ?? []).slice(-4) : [];
       const sql = follow && typeof data.sql === 'string' && data.sql.trim() ? data.sql.trim() : undefined;
-      const pinned = sql ? compileSelect(sql,metadata).objects : [];
+      const pinned = sql ? compileSelect(sql,visible(metadata)).objects : [];
       state.review = undefined;
       const started = performance.now();
       const index = await current(metadata);
@@ -113,11 +116,9 @@ export function assistant({ provider = chatProvider(),embedder = localEmbedder()
       generating = true;
       const started = performance.now();
       try {
-        const metadata = await catalog(pool);
-        const scope = visible(metadata);
         let checked;
         const result = await generate({ provider,signal,question,turns,sql,context,today:new Date(now()).toISOString().slice(0,10),
-          validate:async draft => { checked = await inspect(pool,scope,draft); } });
+          validate:async draft => { checked = await inspect(pool,draft); } });
         if (signal.aborted) throw new Problem(499,'Request cancelled.');
         result.durationMs = Math.round(performance.now() - started);
         if (['query','clarify'].includes(result.outcome)) {
@@ -133,7 +134,7 @@ export function assistant({ provider = chatProvider(),embedder = localEmbedder()
     // Step 3: validate exact text. Each validation replaces the session's earlier review.
     async 'POST review'({ pool,state,data }) {
       state.review = undefined;
-      return approve(state,data.text,await inspect(pool,await catalog(pool),data.text));
+      return approve(state,data.text,await inspect(pool,data.text));
     },
 
     // Step 4: run text that this session reviewed. The review is used once and everything is validated again.
@@ -144,7 +145,7 @@ export function assistant({ provider = chatProvider(),embedder = localEmbedder()
         throw new Problem(409,'This exact SQL has no current review. Check it again before running.');
       }
       return execute(async () => {
-        const compiled = compileSelect(data.text,await catalog(pool));
+        const compiled = await compile(pool,data.text);
         if (digest(compiled) !== review.digest) throw new Problem(409,'The schema changed after the review. Check the SQL again.');
         return compiled;
       });

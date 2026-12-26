@@ -66,6 +66,7 @@ export function createWorkspace({ node,group,button,label,select,dataGrid,api })
     let ready = false;
     let clarifying = false;
     let expiry;
+    let edited = false;
 
     const say = (stage,text = '',error = false) => {
       state.replaceChildren(node('strong',stage),...(text ? [` ${text}`] : []));
@@ -125,14 +126,14 @@ export function createWorkspace({ node,group,button,label,select,dataGrid,api })
       if (!quiet) {
         review.replaceChildren();
         if (!text.trim()) return say('No SQL to review.');
-        say('Checking','the edited SQL…');
+        say('Checking',`${edited ? 'your edited' : 'the'} SQL…`);
       }
       try {
         const data = await api('ai/review',{ text });
         if (mine !== revision) return;
         accept(data);
         showReview(data);
-        if (!quiet) say('Ready for review.','The SQL is valid and has not run.');
+        if (!quiet) say('Ready for review.',`${edited ? 'Your edited' : 'The'} SQL is valid and has not run.`);
       } catch (error) {
         if (mine === revision && !quiet) say('Not runnable.',error.message,true);
       }
@@ -140,6 +141,7 @@ export function createWorkspace({ node,group,button,label,select,dataGrid,api })
     }
 
     editor.addEventListener('input',() => {
+      edited = true;
       withdraw();
       controls();
       review.replaceChildren();
@@ -193,6 +195,7 @@ export function createWorkspace({ node,group,button,label,select,dataGrid,api })
           const timing = result.attempts ? `${result.model} · ${(result.durationMs / 1000).toFixed(1)} s${result.attempts > 1 ? ' · corrected once after validation' : ''}` : '';
           if (result.outcome === 'query' || (result.outcome === 'invalid' && result.sql)) {
             editor.value = result.sql;
+            edited = false;
             work.hidden = false;
           } else if (follow && result.outcome !== 'query') editor.value = sql;
           const notes = [];

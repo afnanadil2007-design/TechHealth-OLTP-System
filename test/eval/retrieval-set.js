@@ -47,4 +47,30 @@ export const related = [
 export const unrelated = ['What is the weather in Paris tomorrow?','Write a poem about the sea','Who won the football world cup?',
   'Translate good morning into French'];
 
+// Written on 26 December 2026, after the last retrieval change, and measured once. Do not tune against these.
+export const heldOut = [
+  ['Which city has the most customers?',[customer,place]],
+  ['How many active devices do we have?',[device]],
+  ['Total sales handled by each sales representative',[sales]],
+  ['Which subscription plan generates the most income?',[sales]],
+  ['What was the resting heart rate of each customer in January?',[['dw.FactHealthMetrics','oltp.HealthMetrics']]],
+  ['Which firmware versions are in use?',[['dw.DimDevice','oltp.Devices']]],
+  ['How old are the customers who buy subscriptions?',[sales,customer,product]],
+  ['Which coach has the most experience?',[coach]],
+  ['What share of tickets concern a device?',[ticket]],
+  ['How many rows did each warehouse refresh load?',[['etl.LoadRun']]],
+  ['Who bought the Juniper Strap?',[sales,product]],
+  ['How many coaching relationships ended in January?',[coaching]],
+  ['Compare February and March revenue',[['dw.SalesMonth','dw.CategoryMonth',...sales]]],
+  ['Which customers own more than one wearable?',[device]],
+  ['Average sale amount by payment method',[sales]],
+  ['Do people who sleep more also walk more?',[['dw.ActivityMonth',...health]]],
+  ['Which occupations file the most support tickets?',[ticket,customer]],
+  ['Latest sync date for each band',[device]],
+  ['Which regions sell the most accessories?',[['oltp.MultinationalSalesSummary',...sales],product]],
+  ['When were step values changed and by how much?',[['oltp.HealthMetricsAudit']]],
+];
+export const heldOutUnrelated = ['What is the capital of Australia?','Recommend a good pasta recipe','How do I reset my laptop password?',
+  'Summarise the latest election results'];
+
 export const coverage = (needs,names) => needs.filter(any => any.some(name => names.includes(name))).length / needs.length;

@@ -6,8 +6,8 @@ import { compileSelect } from '../select.js';
 import { aiDirectory, Unavailable } from './embed.js';
 import { definitions, objects, vetted, withheld } from './knowledge.js';
 
-export const indexVersion = 1; // Raise when the entry layout or the store tables change.
-export const indexPath = () => join(aiDirectory(),'schema-index.sqlite');
+const indexVersion = 1; // Raise when the entry layout or the store tables change.
+const indexPath = () => join(aiDirectory(),'schema-index.sqlite');
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export function columnType({type,max_length:length,precision,scale}) {

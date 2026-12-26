@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { localEmbedder } from '../app/ai/embed.js';
 import { buildIndex, openIndex } from '../app/ai/index.js';
 import { retrieve } from '../app/ai/retrieve.js';
-import { coverage, related, unrelated } from './eval/retrieval-set.js';
+import { coverage, heldOut, related, unrelated } from './eval/retrieval-set.js';
 import { metadata } from './schema-fixture.js';
 
 // Runs the real local embedding model. Install it first with `npm run ai -- model`.
@@ -35,6 +35,12 @@ test('fused retrieval supplies the needed tables and beats keyword search alone'
   }
   assert.ok(score.supplied >= 0.95,JSON.stringify(score));
   assert.ok(score.hybrid > score.keyword + 0.1,JSON.stringify(score));
+});
+
+test('held-out questions keep most of their needed tables',async () => {
+  let score = 0;
+  for (const [question,needs] of heldOut) score += coverage(needs,(await ask(question)).objects.map(item => item.name)) / heldOut.length;
+  assert.ok(score >= 0.8,String(score));
 });
 
 test('paraphrases reach the same sales and customer context',async () => {

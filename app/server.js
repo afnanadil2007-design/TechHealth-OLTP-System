@@ -5,7 +5,8 @@ import { assistant } from './ai/assistant.js';
 import { localAuth } from './auth.js';
 import { connect, errorCode, target } from './database.js';
 import { catalog, getTable, page, Problem, rows } from './catalog.js';
-import { compileQuery, dashboard, examples, runQuery } from './query.js';
+import { dashboard, examples, runQuery } from './query.js';
+import { compileSelect } from './select.js';
 import { write } from './write.js';
 
 const staticFiles = new Map([
@@ -159,7 +160,7 @@ export function studio({ port = 18742, operatorHash, viewerHash, ai } = {}) {
       }
       if (req.method === 'POST' && path === '/api/query') {
         const { text } = await body(req);
-        return response(res,200,await execute(res,read,async () => compileQuery(text,await catalog(read))));
+        return response(res,200,await execute(res,read,async () => compileSelect(text,await catalog(read))));
       }
       if (path.startsWith('/api/ai/')) {
         if (role !== 'operator') throw new Problem(403,'Only the operator can use Ask AI.');

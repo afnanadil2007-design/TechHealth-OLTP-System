@@ -94,7 +94,7 @@ test('Ask AI workflow in Chrome',{ timeout:120000 },async () => {
     const edited = top.replace('AS net_sales','AS net_sales, COUNT(*) AS purchases');
     await editor.fill(edited);
     assert.equal(await button('Approve and run').isDisabled(),true);
-    await stage('Ready for review.');
+    await stage('Ready for review. Your edited SQL is valid and has not run.');
     await page.getByText(/^Returns user_id varchar\(10\), net_sales decimal\(38,2\), purchases int$/).waitFor();
     await press('Approve and run');
     await stage('Results.');

@@ -1,8 +1,7 @@
 import { Problem } from './catalog.js';
 import { sql } from './database.js';
-import { compileSelect, rowLimit } from './select.js';
+import { rowLimit } from './select.js';
 
-const select = (object, order) => `SELECT TOP (101) * FROM ${object} ORDER BY ${order}`;
 export const examples = {
   sales: {
     label: 'Sales with product names',
@@ -24,8 +23,6 @@ SELECT TOP (101) month_start,net_sales,
 FROM monthly ORDER BY month_start`,
   },
 };
-
-export const compileQuery = (text,metadata) => compileSelect(text,metadata);
 
 // SQL Server messages for statements it refuses. They describe the query, not the connection.
 function explained(failure) {
@@ -76,7 +73,7 @@ export async function dashboard(pool, month) {
   if (month && !/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) throw new Problem(400,'Enter a month from 2000 to 2099.');
   return Promise.all(analytics.map(async ([id,title,units,object,order]) => {
     const { recordset } = await pool.request().input('month',sql.Date,month ? `${month}-01` : null)
-      .query(select(object,order).replace(' ORDER BY', ' WHERE (@month IS NULL OR month_start=@month) ORDER BY'));
-    return {id,title,units,rows:recordset.slice(0,100),more:recordset.length > 100};
+      .query(`SELECT TOP (${rowLimit}) * FROM ${object} WHERE @month IS NULL OR month_start=@month ORDER BY ${order}`);
+    return {id,title,units,rows:recordset.slice(0,rowLimit - 1),more:recordset.length >= rowLimit};
   }));
 }

@@ -6,7 +6,8 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { after, before, test } from 'node:test';
 import { catalog } from '../app/catalog.js';
 import { connect, target } from '../app/database.js';
-import { compileQuery, describeQuery, runQuery } from '../app/query.js';
+import { describeQuery, runQuery } from '../app/query.js';
+import { compileSelect } from '../app/select.js';
 import { vetted } from '../app/ai/knowledge.js';
 import { visible } from '../app/ai/index.js';
 import { draft, hashEmbedder, mockProvider, reply } from './ai-fixture.js';
@@ -57,7 +58,7 @@ test('the captured catalog fixture matches live SQL Server',async () => {
 test('reference answers and every indexed example hold on SQL Server',async () => {
   const metadata = await catalog(reader);
   const run = async text => {
-    const compiled = compileQuery(text,metadata);
+    const compiled = compileSelect(text,metadata);
     assert.ok((await describeQuery(reader,compiled)).length);
     return (await runQuery(reader.request(),compiled)).rows;
   };
@@ -123,6 +124,22 @@ test('question to approved result, then refinement with the reviewed SQL',async 
   assert.ok(body.includes('PREVIOUS SQL') && body.includes('Which customers have the highest net sales?'));
   assert.doesNotMatch(body,/144\.74|U001/);
   assert.equal((await call('ai/run',{ text:top,review:refined.result.body.review.id })).body.rows.length,2);
+});
+
+test('coach contact columns stay out of Ask AI while a generated star still runs',async () => {
+  const text = 'SELECT * FROM oltp.Coaches AS c';
+  answer = () => reply(draft({ sql:text }));
+  const { result } = await ask('Show everything about the coaches');
+  assert.equal(result.body.outcome,'query');
+  const ran = await call('ai/run',{ text,review:result.body.review.id });
+  assert.equal(ran.status,200,ran.body.error);
+  assert.ok(ran.body.columns.includes('coach_id') && !ran.body.columns.some(name => name.startsWith('contact_')));
+  const contact = 'SELECT c.coach_id, c.contact_email FROM oltp.Coaches AS c';
+  assert.equal((await call('ai/review',{ text:contact })).status,400,'edited SQL has the same scope');
+  const calls = sent.length;
+  assert.equal((await call('ai/context',{ question:'Only the first coach',follow:true,sql:contact })).status,400,'nor can a refinement send them');
+  assert.equal(sent.length,calls);
+  assert.equal((await call('query',{ text:contact })).status,200,'manual SQL keeps them');
 });
 
 test('approval is bound to the session, the exact text and its latest review',async () => {
