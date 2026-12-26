@@ -241,11 +241,14 @@ These are small sets on one small schema. They show how this build behaves and a
 
 ## Engineering decisions
 
-- **One database, three schemas.** `oltp`, `etl` and `dw` share an engine, which keeps the load in a single transaction. The cost is that both workloads share the same resources.
+- **SQL Server.** The earlier academic model was written in T-SQL. SQL Server also provides the features this project relies on: enforced composite keys, snapshot isolation, application locks and separate logins with narrow permissions.
+- **Separate operational and dimensional tables.** The normalized tables protect individual records. The warehouse gives reports stable names and a stated grain. Both live in one database, so the load is a single transaction and the two workloads share the same resources.
+- **Full refresh.** At this size it is easy to verify and needs no special handling for source updates and deletes. Its cost grows with the data.
 - **A parser in place of a keyword filter.** Blocking words such as `DROP` is easy to bypass and rejects harmless text. A small grammar costs more code and refuses some valid SQL, such as subqueries.
-- **Hosted generation, local retrieval.** The large model does not fit on the target laptop. Embedding the schema locally keeps the full catalog off the network and lets unrelated questions stop early.
+- **Local embeddings, hosted generation.** A small embedding model runs well on a laptop CPU and keeps the full catalog off the network. The large model that writes the SQL does not fit on the target machine.
+- **Two kinds of search.** Vector search finds paraphrases such as "biggest spenders". Keyword search finds exact terms such as `discount_applied`.
 - **SQLite for vectors.** SQL Server 2022 has no vector type. For 96 entries a file is enough and adds no server.
-- **Few dependencies.** The server and interface use platform features, so the request path is short enough to read.
+- **Review before execution.** A model can return valid SQL that answers a different question, and no automatic check can tell. The parser and the read-only login limit what can happen. The operator decides whether the query is the right one.
 
 ## Limitations
 
