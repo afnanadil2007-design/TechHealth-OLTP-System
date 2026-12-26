@@ -1,20 +1,43 @@
 # Verification
 
-The [SQL Server workflow](../.github/workflows/sql-server.yml) installs an empty database on a standard Linux GitHub Actions runner. It uses the pinned SQL Server image and Node lockfile, independent SQL Server logins and loopback listeners. The [first full passing run](https://github.com/afnanadil2007-design/TechHealth-OLTP-System/actions/runs/49342074634) ran commit `1edf67dd719b3a80ace79c0c90ab2cf6b0df1402` on SQL Server 16.0.4295.3 Developer, compatibility level 160, Node 22.23.5 and Chrome 158.0.8127.88. Follow the [workflow history](https://github.com/afnanadil2007-design/TechHealth-OLTP-System/actions/workflows/sql-server.yml) for checks on later revisions.
+The [SQL Server workflow](../.github/workflows/sql-server.yml) starts an empty SQL Server 2022 container on a GitHub-hosted Linux runner, installs the project and runs every automated check. It runs for each pull request and each push to `main`. The [run history](https://github.com/afnanadil2007-design/TechHealth-OLTP-System/actions/workflows/sql-server.yml) shows the result and exact versions for each commit.
 
-| Check | Evidence |
+## Automated checks
+
+| Check | What it establishes |
 |---|---|
-| `npm test` | 4 passed. SQL batch handling, bounded SELECT grammar, type validation and session expiry/throttling |
-| Setup, seed and ETL CLI | Clean install succeeded. Repeating setup and seed refused the occupied target. ETL rebuilt and checked the expected facts |
-| `npm run test:integration` | 12 passed. Constraints, rollback and audit, ETL rollback and retry, exclusivity, separate SQL identities, time limits and cancellation. API coverage includes all editable entities, append-only sale rows, viewer denial, pagination, row cap, login, Host/Origin, request limits, restart and connection failure |
-| SQL exercises and client | Reader `sqlcmd` executed the analytical pack. Writer `sqlcmd` ran the rollback exercise and refresh. The January U001 sales filter returned S001 and S002. SQL Server reported six logical Sales reads and zero physical reads on that fixture |
-| `npm run test:browser` | Chrome passed schema inspection, persisted CRUD and error handling, SQL example and write rejection, ETL, April analytics, responsive width, Escape and viewer/logout checks |
-| Default name | The workflow also installs, seeds, loads and verifies `TechHealth`, the documented default. Runs before this check covered only `TechHealth_Test_*` names and missed a login and role name collision |
-| Recovery and isolation | A second empty TechHealth test database reproduced the snapshot. The original test reader was denied access to the rebuild database |
-| Package and source review | Lockfile install and npm audit passed. Gitleaks scanned the candidate source and both original repositories' relevant histories. Separate self-review covered source grain, data handling and runtime authority |
+| `npm test` (27) | SQL batch splitting, the SELECT grammar and its rejections, name and join resolution, parameters, prompt contents, provider errors, key file rules, password and session handling |
+| `npm run test:retrieval` (4) | Retrieval with the real embedding model and vector index, on the development and held-out questions |
+| `npm run test:integration` (27) | The database, API and Ask AI behavior described below, on SQL Server |
+| `npm run test:browser` (2) | The Studio workflow and the Ask AI workflow in Chrome, at desktop and narrow widths |
+| Installation | Setup, seed and load on an empty server, refusal to repeat setup or seed, the documented default name `TechHealth`, and a second independent database |
+| `sqlcmd` | The SQL exercises as the reader, and the rollback exercise and refresh as the writer |
+| `npm audit --audit-level=high` | No known high-severity advisory in the locked packages |
 
-The initial snapshot held six sale rows, four health metric rows, three devices, three tickets and three coaching assignments. These 19 fact rows reconciled to 27 dimension rows, nine units and 284.74 in net demo currency. January, February and March produced 231.00, 45.00 and 8.74. Chrome appended one April sale, verified the initially empty April snapshot, then observed 40.00 in April and 324.74 across seven sales after refresh. The second refresh retained those values.
+CI has no provider key. Tests that need a draft use a scripted reply. Live model results are in [Ask AI](ask-ai.md#measured-behavior).
 
-The [SQL-only run](https://github.com/afnanadil2007-design/TechHealth-OLTP-System/actions/runs/49337798518) exposed an invalid server permission metadata assertion after four SQL test groups passed. The [first browser run](https://github.com/afnanadil2007-design/TechHealth-OLTP-System/actions/runs/49341627357) passed SQL and API checks and found the schema filter's ambiguous accessible name. Both corrections were exercised in the full passing run.
+## Database behavior
 
-The screenshots contain synthetic data from browser tests connected to real SQL Server. Download the six images from the `techhealth-studio` run artifact during its retention period. The README embeds the SQL Workspace image. Direct VS Code extension click-through is an owner action. Native backup/restore, formal accessibility certification and application access through a remote network were outside the verified run. Recovery here means successfully rebuilding a fresh synthetic database. SQL permissions on installed external data providers, linked servers and unrelated application databases depend on the target server's configuration. The test instance used neither linked servers nor external providers.
+- **Totals.** Six sales, nine units and 284.74 in both schemas. January 231.00, February 45.00 and March 8.74.
+- **Constraints.** Out-of-range ages, a missing plan, an unknown location, a ticket for another customer's device, a duplicate customer month and deletion of a customer with sales are each refused with the expected SQL Server error.
+- **Audit.** Changing step counts for two months writes two audit rows, and rolling back removes them.
+- **Refresh.** A new April sale appears only after a refresh and brings the total to 324.74. A second refresh gives the same result. Source updates and deletes carry over.
+- **Failure.** An error raised in the middle of a load leaves the previous warehouse unchanged and is recorded in the load history. The next load succeeds.
+- **Concurrency.** A refresh is refused while another holds the lock.
+- **Permissions.** The reader cannot write, create objects or run the refresh. The writer cannot change the warehouse, the audit table or existing sales. A login for one database cannot open the other.
+
+## Application behavior
+
+- Every API route except sign-in needs a session. Row edits, refresh and Ask AI need the operator role, also when the API is called directly.
+- Requests from another origin or host name are refused. Request size, sign-in attempts, query time, rows and concurrent queries are limited.
+- An approval works once, for one session and one exact text. Editing, a newer check, a failed check or ten minutes ends it.
+- Prompt injection can change a draft. It cannot change what the validator accepts or what the reader login may do.
+- With no provider, no key or no index, Ask AI explains the problem and the other modes continue to work.
+
+## Not covered
+
+- The security review was a self-review. There was no independent review or penetration test.
+- Backup and restore, HTTPS, remote access, several simultaneous operators and large data volumes were not tested.
+- Accessibility was checked through labels, keyboard use and layout in the browser tests. There was no formal audit.
+- The VS Code connection steps in the operations guide are not automated.
+- Screenshots show a synthetic test database. The Ask AI image is from a live model session.

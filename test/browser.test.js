@@ -83,9 +83,16 @@ test('Studio workflow in Chrome with real SQL Server', {timeout:120000}, async (
     await page.getByRole('button',{name:'Run query'}).click();
     await page.getByRole('cell',{name:'S006',exact:true}).waitFor();
     await screenshot('04-query');
+    await page.getByLabel('Saved example').selectOption({label:'Net sales by category'});
+    await page.getByRole('button',{name:'Run query'}).click();
+    await page.getByRole('cell',{name:'195',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Manual SQL',exact:true}).click();
+    await page.getByLabel('SQL statement').fill('SELECT sale_id, total_amount FROM oltp.Sales ORDER BY total_amount DESC');
+    await page.getByRole('button',{name:'Run query'}).click();
+    await page.getByText(/^6 rows · \d+ ms$/).waitFor();
     await page.getByLabel('SQL statement').fill('DELETE FROM oltp.Sales');
     await page.getByRole('button',{name:'Run query'}).click();
-    await page.getByRole('alert').filter({hasText:'Use a saved example'}).waitFor();
+    await page.getByRole('alert').filter({hasText:'Only one SELECT statement can run here.'}).waitFor();
 
     await navigation('Tables');
     await picker.selectOption('oltp.Sales');
@@ -131,6 +138,9 @@ test('Studio workflow in Chrome with real SQL Server', {timeout:120000}, async (
     await login('viewer',app.viewer);
     await heading('Tables');
     assert.equal(await page.getByRole('button',{name:'Create row'}).count(),0);
+    await navigation('SQL Workspace');
+    await page.getByRole('button',{name:'Manual SQL',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Ask AI',exact:true}).count(),0);
     await navigation('ETL');
     await heading('ETL');
     assert.equal(await page.getByRole('button',{name:'Refresh warehouse'}).count(),0);

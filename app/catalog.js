@@ -14,6 +14,25 @@ const views = {
 const objects = new Set([...business, 'HealthMetricsAudit'].map(x => `oltp.${x}`)
   .concat([...dimensions,...facts].map(x => `dw.${x}`), Object.keys(views), 'etl.LoadRun'));
 
+// Business keys shared across layers and view grains. SQL Server has no foreign key for these, so they
+// are listed by hand from docs/model.md. `one` marks a pair with at most one match on each side.
+const link = (child,parent,column,one = false,parentColumn = column) =>
+  ({child,parent,one,pairs:[{child:column,parent:parentColumn}]});
+export const businessLinks = [
+  link('dw.DimCustomer','oltp.Customers','user_id',true), link('dw.DimProduct','oltp.Products','product_id',true),
+  link('dw.DimCoach','oltp.Coaches','coach_id',true), link('dw.DimDevice','oltp.Devices','device_id',true),
+  link('dw.DimLocation','oltp.GeoLocation','location_id',true), link('dw.FactSales','oltp.Sales','sale_id',true),
+  link('dw.FactHealthMetrics','oltp.HealthMetrics','record_id',true),
+  link('dw.FactServiceTickets','oltp.Service_Tickets','ticket_id',true),
+  link('dw.FactCoachAssignment','oltp.Coach_Customer','assignment_id',true,'id'),
+  link('oltp.UserHealthSummary','oltp.Customers','user_id'), link('oltp.HealthMetricsAudit','oltp.Customers','user_id'),
+  link('oltp.HealthMetricsAudit','oltp.HealthMetrics','record_id'),
+  link('oltp.MultinationalSalesSummary','oltp.Products','product_id'),
+  link('dw.ActivityMonth','dw.SalesMonth','month_start',true),
+  link('dw.CategoryMonth','dw.SalesMonth','month_start'), link('dw.TicketMonth','dw.SalesMonth','month_start'),
+  link('dw.CategoryMonth','dw.ActivityMonth','month_start'), link('dw.TicketMonth','dw.ActivityMonth','month_start'),
+];
+
 export class Problem extends Error {
   constructor(status, message) {
     super(message);

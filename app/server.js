@@ -1,16 +1,19 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { assistant } from './ai/assistant.js';
 import { localAuth } from './auth.js';
 import { connect, errorCode, target } from './database.js';
 import { catalog, getTable, page, Problem, rows } from './catalog.js';
-import { compileQuery, dashboard, examples } from './query.js';
+import { dashboard, examples, runQuery } from './query.js';
+import { compileSelect } from './select.js';
 import { write } from './write.js';
 
 const staticFiles = new Map([
   ['/', ['index.html','text/html; charset=utf-8']],
   ['/studio.css',['studio.css','text/css; charset=utf-8']],
   ['/studio.js',['studio.js','text/javascript; charset=utf-8']],
+  ['/workspace.js',['workspace.js','text/javascript; charset=utf-8']],
 ]);
 
 async function body(req) {
@@ -47,11 +50,12 @@ function failure(error) {
   return [503,'The database operation could not complete. Check the local connection and load history.'];
 }
 
-export function studio({ port = 18742, operatorHash, viewerHash } = {}) {
+export function studio({ port = 18742, operatorHash, viewerHash, ai } = {}) {
   const auth = localAuth(operatorHash,viewerHash);
   const host = `127.0.0.1:${port}`;
   const origin = `http://${host}`;
   const pools = new Map();
+  const ask = assistant(ai);
   let etlActive = false;
   let queries = 0;
   function pool(role) {
@@ -62,6 +66,23 @@ export function studio({ port = 18742, operatorHash, viewerHash } = {}) {
       }));
     }
     return pools.get(role);
+  }
+
+  // Every query path shares this gate: compile, bound concurrency, run as the SQL reader, cancel on disconnect.
+  async function execute(res,read,compile) {
+    if (queries >= 2) throw new Problem(429,'Two queries are running. Try again after they complete.');
+    queries++;
+    const request = read.request();
+    const cancel = () => request.cancel();
+    try {
+      const compiled = await compile();
+      if (res.destroyed) throw new Problem(499,'Request cancelled.');
+      res.once('close',cancel);
+      return await runQuery(request,compiled);
+    } finally {
+      res.removeListener('close',cancel);
+      queries--;
+    }
   }
 
   const server = createServer({ maxHeaderSize:8192, headersTimeout:8000, requestTimeout:12000,
@@ -83,7 +104,7 @@ export function studio({ port = 18742, operatorHash, viewerHash } = {}) {
         res.writeHead(200,{ 'Content-Type':mime }).end(content);
         return;
       }
-      const { role } = auth.get(req);
+      const { role,state } = auth.get(req);
       if (req.method === 'GET' && path === '/api/session') return response(res,200,{role:role ?? null});
       if (req.method === 'POST' && path === '/api/login') {
         const session = await auth.login(req,await body(req));
@@ -138,23 +159,15 @@ export function studio({ port = 18742, operatorHash, viewerHash } = {}) {
         return response(res,200,await write(await pool('write'),table,action,await body(req)));
       }
       if (req.method === 'POST' && path === '/api/query') {
-        if (queries >= 2) throw new Problem(429,'Two queries are running. Try again after they complete.');
-        queries++;
-        const request = read.request();
-        const cancel = () => request.cancel();
-        try {
-          const { text } = await body(req);
-          const statement = compileQuery(text,await catalog(read));
-          if (res.destroyed) return;
-          res.once('close',cancel);
-          const start = performance.now();
-          const { recordset } = await request.query(statement);
-          return response(res,200,{ columns:Object.keys(recordset.columns),rows:recordset.slice(0,100),
-            truncated:recordset.length > 100,durationMs:Math.round(performance.now() - start) });
-        } finally {
-          res.removeListener('close',cancel);
-          queries--;
-        }
+        const { text } = await body(req);
+        return response(res,200,await execute(res,read,async () => compileSelect(text,await catalog(read))));
+      }
+      if (path.startsWith('/api/ai/')) {
+        if (role !== 'operator') throw new Problem(403,'Only the operator can use Ask AI.');
+        const abort = new AbortController();
+        res.once('close',() => abort.abort());
+        return response(res,200,await ask(req.method,path.slice(8),{ role,state,pool:read,signal:abort.signal,
+          data:req.method === 'POST' ? await body(req) : {},execute:compile => execute(res,read,compile) }));
       }
       throw new Problem(404,'Unknown Studio route.');
     } catch (error) {

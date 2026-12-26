@@ -12,7 +12,7 @@ permissions:
 jobs:
   integration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     env:
       TH_DB: TechHealth_Test_CI
       TH_SETUP_TARGET: TechHealth_Test_CI
@@ -24,6 +24,10 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts && npm audit --audit-level=high && npm test
+      - name: Verify the pinned embedding model and semantic retrieval
+        run: |
+          npm run ai -- model
+          npm run test:retrieval
       - name: Start private SQL Server and wait for TDS
         shell: bash
         run: |
@@ -54,6 +58,9 @@ jobs:
           if npm run db -- seed; then exit 1; fi
           npm run db -- etl
           npm run test:integration
+          npm run ai -- index
+          npm run ai -- status
+          npm run eval:retrieval
           npm run db -- verify
       - name: Direct SQL client and browser
         shell: bash

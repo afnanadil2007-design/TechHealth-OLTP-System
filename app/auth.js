@@ -36,7 +36,8 @@ export function localAuth(operator, viewer, now = Date.now) {
       .find(part => part.startsWith(`${cookie}=`))?.slice(cookie.length + 1);
     const session = sessions.get(token);
     if (session && now() >= session.expires) sessions.delete(token);
-    return { token, role:sessions.get(token)?.role };
+    const live = sessions.get(token);
+    return { token, role:live?.role, state:live?.state };
   }
 
   return {
@@ -67,7 +68,7 @@ export function localAuth(operator, viewer, now = Date.now) {
       for (const [id,session] of sessions) if (session.expires <= time) sessions.delete(id);
       if (sessions.size >= 32) sessions.delete(sessions.keys().next().value);
       const token = randomBytes(32).toString('base64url');
-      sessions.set(token,{ role:username, expires:time + ttl });
+      sessions.set(token,{ role:username, expires:time + ttl, state:{} });
       return { role:username, header:`${cookie}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${ttl / 1000}` };
     },
   };

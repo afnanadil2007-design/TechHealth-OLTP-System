@@ -1,9 +1,11 @@
+import { createWorkspace } from './workspace.js';
+
 const by = selector => document.querySelector(selector);
 const view = by('#view');
 const dialog = by('#dialog');
 const status = by('#status');
 const values = { role:null, metadata:null, table:'oltp.Customers', focus:'oltp.Sales', schema:'all',
-  search:'', offset:0, prefix:'', sort:'', direction:'asc', sql:'', month:'', route:0 };
+  search:'', offset:0, prefix:'', sort:'', direction:'asc', month:'', route:0 };
 const labels = { overview:'Overview', schema:'Schema Explorer', tables:'Tables',
   query:'SQL Workspace', etl:'ETL', analytics:'Analytics' };
 const fmt = new Intl.NumberFormat('en',{maximumFractionDigits:2});
@@ -376,46 +378,9 @@ async function tables() {
     group('panel stack',group('toolbar',label('Table or view',object)),controls,out)];
 }
 
+const workspace = createWorkspace({ node,group,button,label,select,dataGrid,api });
 async function sqlWorkspace() {
-  const samples = await api('examples');
-  const selection = select([['','Custom SELECT'],...samples.map((e,i) => [String(i),e.label])],'');
-  const editor = node('textarea','',{spellcheck:'false',maxlength:'1600'});
-  editor.value = values.sql || samples[0].text;
-  selection.value = String(samples.findIndex(sample => sample.text === editor.value));
-  if (selection.selectedIndex < 0) selection.value = '';
-  selection.addEventListener('change',() => {
-    if (selection.value !== '') editor.value = samples[Number(selection.value)].text;
-    values.sql = editor.value;
-  });
-  editor.addEventListener('input',() => {
-    const index = samples.findIndex(sample => sample.text === editor.value.trim());
-    selection.value = index < 0 ? '' : String(index);
-    values.sql = editor.value;
-  });
-  const output = group('stack');
-  let current;
-  const cancel = button('Cancel query',() => current?.abort());
-  cancel.disabled = true;
-  const run = button('Run query',async () => {
-    current = new AbortController();
-    run.disabled = true;
-    cancel.disabled = false;
-    output.replaceChildren(node('p','Running query…',{role:'status'}));
-    try {
-      const data = await api('query',{text:editor.value},current.signal);
-      output.replaceChildren(node('p',`${data.rows.length} rows · ${data.durationMs} ms${data.truncated ? ' · truncated at 100 rows' : ''}`,
-        {role:'status',class:'muted'}),dataGrid(data.columns,data.rows,'Query results'));
-    } catch (error) {
-      output.replaceChildren(node('p',error.name === 'AbortError' ? 'Query cancelled.' : error.message,{role:'alert'}));
-    } finally {
-      run.disabled = false;
-      cancel.disabled = true;
-    }
-  },'primary');
-  return [heading('SQL Workspace','Run vetted examples or a single SELECT against the local demo.'),
-    group('panel stack',group('toolbar',label('Saved examples',selection)),label('SQL statement',editor),
-      node('p','Custom SELECTs support one named table or view, a column list or *, and optional ORDER BY. Results are capped at 100 rows.',{class:'muted'}),
-      group('toolbar',run,cancel),output)];
+  return [heading('SQL Workspace','Query SQL Server with the read-only identity.'),await workspace.view(values.role)];
 }
 
 function duration(run) {
@@ -536,6 +501,7 @@ async function render(confirmation = '') {
 function session(role) {
   values.role = role;
   values.metadata = null;
+  workspace.reset();
   values.route++;
   by('#shell').hidden = !role;
   by('#login').hidden = Boolean(role);

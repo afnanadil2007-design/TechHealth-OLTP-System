@@ -53,8 +53,8 @@ erDiagram
     DimDate o|--o{ FactServiceTickets : resolution
     DimCustomer ||--o{ FactCoachAssignment : customer
     DimCoach ||--o{ FactCoachAssignment : coach
-    DimDate ||--o{ FactCoachAssignment : start
-    DimDate o|--o{ FactCoachAssignment : end
+    DimDate ||--o{ FactCoachAssignment : "start date"
+    DimDate o|--o{ FactCoachAssignment : "optional end date"
 ```
 
 Date-role arrows for the same table pair represent separate FK columns where stated. Studio displays each named physical FK and its ordered columns.
